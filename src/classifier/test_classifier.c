@@ -6,7 +6,9 @@
  * passing these tests says nothing about accuracy in a real doorway.
  * Times are written in milliseconds (MS()) on the same monotonic scale the
  * classifier expects. Thresholds are the uncalibrated defaults (quiet
- * 1000 ms, min block 30 ms) unless a test sets its own.
+ * 1000 ms, min block 30 ms, max episode 30 s) unless a test sets its own.
+ * setup() feeds both beams an initial "clear" reading at t = 0, the way
+ * sensortest logs initial states when it starts.
  *
  * Exit status is 0 only if every check passes.
  */
@@ -40,25 +42,40 @@ static int checks, failures;
 static struct classifier c;
 static struct cls_episode ep; /* last episode reported */
 
-static void setup_with(uint64_t quiet_ns, uint64_t min_block_ns)
-{
-	struct cls_config cfg = { .quiet_ns = quiet_ns,
-				  .min_block_ns = min_block_ns };
-
-	memset(&ep, 0, sizeof(ep));
-	CHECK(cls_init(&c, &cfg) == 0);
-}
-
-static void setup(void)
-{
-	setup_with(CLS_DEFAULT_QUIET_NS, CLS_DEFAULT_MIN_BLOCK_NS);
-}
-
 static int feed(uint64_t t_ns, enum cls_sensor s, enum cls_state st)
 {
 	struct cls_input in = { .t_ns = t_ns, .sensor = s, .state = st };
 
 	return cls_feed(&c, &in, &ep);
+}
+
+/* Init only: every sensor starts unknown. */
+static void setup_bare(void)
+{
+	struct cls_config cfg;
+
+	cls_default_config(&cfg);
+	memset(&ep, 0, sizeof(ep));
+	CHECK(cls_init(&c, &cfg) == 0);
+}
+
+static void setup_with(uint64_t quiet_ns, uint64_t min_block_ns,
+		       uint64_t max_episode_ns)
+{
+	struct cls_config cfg = { .quiet_ns = quiet_ns,
+				  .min_block_ns = min_block_ns,
+				  .max_episode_ns = max_episode_ns };
+
+	memset(&ep, 0, sizeof(ep));
+	CHECK(cls_init(&c, &cfg) == 0);
+	CHECK(feed(0, LO, CLEAR) == 0);
+	CHECK(feed(0, HI, CLEAR) == 0);
+}
+
+static void setup(void)
+{
+	setup_with(CLS_DEFAULT_QUIET_NS, CLS_DEFAULT_MIN_BLOCK_NS,
+		   CLS_DEFAULT_MAX_EPISODE_NS);
 }
 
 static int tick(uint64_t now_ns)
@@ -356,15 +373,172 @@ static void test_config(void)
 	cls_default_config(&cfg);
 	CHECK(cfg.quiet_ns == CLS_DEFAULT_QUIET_NS);
 	CHECK(cfg.min_block_ns == CLS_DEFAULT_MIN_BLOCK_NS);
+	CHECK(cfg.max_episode_ns == CLS_DEFAULT_MAX_EPISODE_NS);
 	cfg.quiet_ns = 0;
 	CHECK(cls_init(&c, &cfg) == -1);
+	cls_default_config(&cfg);
+	cfg.max_episode_ns = 0;
+	CHECK(cls_init(&c, &cfg) == -1);
 
-	/* quiet 200 ms, min block 100 ms */
-	setup_with(MS(200), MS(100));
+	/* quiet 200 ms, min block 100 ms, max episode 2 s */
+	setup_with(MS(200), MS(100), MS(2000));
 	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
 	CHECK(feed(MS(1050), LO, CLEAR) == 0); /* 50 ms: brief here */
 	CHECK(tick(MS(1250)) == 1);
 	CHECK(ep.cls == CLS_BRIEF);
+	CHECK(feed(MS(2000), LO, BLOCKED) == 0);
+	CHECK(tick(MS(4000)) == 1); /* 2 s max episode */
+	CHECK(ep.flags == CLS_FLAG_TIMED_OUT && ep.end_ns == MS(4000));
+}
+
+/*
+ * SYNTHETIC: a beam stuck blocked times out at exactly start + 30 s, is
+ * then ignored until it clears, and normal episodes resume afterwards.
+ */
+static void test_timeout_stuck_beam(void)
+{
+	setup();
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
+	CHECK(tick(MS(31000) - 1) == 0);
+	CHECK(tick(MS(31000)) == 1);
+	CHECK(ep.cls == CLS_UNCERTAIN && ep.flags == CLS_FLAG_TIMED_OUT);
+	CHECK(ep.start_ns == MS(1000) && ep.end_ns == MS(31000));
+	CHECK(ep.lo_ns == MS(30000));
+	CHECK(tick(MS(90000)) == 0); /* held lo starts nothing */
+
+	/* Upper beam while lo is held: recorded, but degraded. */
+	CHECK(feed(MS(91000), HI, BLOCKED) == 0);
+	CHECK(feed(MS(91500), HI, CLEAR) == 0);
+	CHECK(tick(MS(92500)) == 1);
+	CHECK(ep.cls == CLS_UNCERTAIN && ep.flags == CLS_FLAG_DEGRADED);
+	CHECK(ep.hi_ns == MS(500) && ep.lo_ns == 0);
+
+	/* lo finally clears; the next lower-only episode is pet-sized. */
+	CHECK(feed(MS(95000), LO, CLEAR) == 0);
+	CHECK(tick(MS(99000)) == 0); /* clearing a held beam is not activity */
+	CHECK(feed(MS(100000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(100300), LO, CLEAR) == 0);
+	CHECK(tick(MS(101300)) == 1);
+	CHECK(ep.cls == CLS_PET_SIZED && ep.flags == 0);
+}
+
+/*
+ * SYNTHETIC: the timeout is reported by the next event even with no tick,
+ * and that event is still processed (here it starts a new episode).
+ */
+static void test_timeout_found_by_feed(void)
+{
+	setup();
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(40000), HI, BLOCKED) == 1);
+	CHECK(ep.flags == CLS_FLAG_TIMED_OUT && ep.end_ns == MS(31000));
+	CHECK(ep.lo_ns == MS(30000) && ep.hi_blocks == 0);
+	CHECK(feed(MS(40400), HI, CLEAR) == 0);
+	CHECK(tick(MS(41400)) == 1);
+	CHECK(ep.start_ns == MS(40000) && ep.hi_ns == MS(400));
+	CHECK(ep.flags == CLS_FLAG_DEGRADED); /* lo still held */
+}
+
+/*
+ * SYNTHETIC: lo clears at 30.5 s into the episode, then re-blocks inside
+ * the quiet window, after the 31 s timeout point. The episode times out
+ * at the re-block time, however late the next call comes.
+ */
+static void test_timeout_after_reblock(void)
+{
+	setup();
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(30500), LO, CLEAR) == 0);
+	CHECK(tick(MS(31100)) == 0);              /* quiet, not timed out */
+	CHECK(feed(MS(31200), LO, BLOCKED) == 0); /* same episode */
+	CHECK(tick(MS(50000)) == 1);
+	CHECK(ep.flags == CLS_FLAG_TIMED_OUT && ep.end_ns == MS(31200));
+	CHECK(ep.lo_ns == MS(29500) && ep.lo_blocks == 2);
+}
+
+/* SYNTHETIC: a beam already blocked at startup is ignored until clear. */
+static void test_blocked_at_startup(void)
+{
+	setup_bare();
+	CHECK(feed(0, HI, CLEAR) == 0);
+	CHECK(feed(0, LO, BLOCKED) == 0); /* initial reading: blocked */
+	CHECK(tick(MS(60000)) == 0);      /* no episode, so no timeout */
+	/* Upper beam while lo is held: not counted as overlap. */
+	CHECK(feed(MS(60000), HI, BLOCKED) == 0);
+	CHECK(feed(MS(60500), HI, CLEAR) == 0);
+	CHECK(tick(MS(61500) - 1) == 0);
+	CHECK(tick(MS(61500)) == 1); /* hi cleared at 60.5 s, plus quiet */
+	CHECK(ep.cls == CLS_UNCERTAIN && ep.flags == CLS_FLAG_DEGRADED);
+	CHECK(ep.both_ns == 0 && ep.lo_ns == 0 && ep.hi_ns == MS(500));
+	CHECK(feed(MS(62000), LO, CLEAR) == 0);
+	CHECK(tick(MS(70000)) == 0);
+	CHECK(feed(MS(71000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(71300), LO, CLEAR) == 0);
+	CHECK(tick(MS(72300)) == 1);
+	CHECK(ep.cls == CLS_PET_SIZED && ep.flags == 0);
+	CHECK(ep.start_ns == MS(71000));
+}
+
+/*
+ * SYNTHETIC: the upper beam becomes unavailable. A lower-only episode can
+ * no longer be called pet-sized, but activity is still recorded.
+ */
+static void test_upper_unavailable(void)
+{
+	setup();
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(1100), HI, CLS_UNKNOWN) == 0); /* mid-episode */
+	CHECK(feed(MS(1400), LO, CLEAR) == 0);
+	CHECK(tick(MS(2400)) == 1);
+	CHECK(ep.cls == CLS_UNCERTAIN && ep.flags == CLS_FLAG_DEGRADED);
+
+	/* Still unavailable when the next episode starts. */
+	CHECK(feed(MS(3000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(3300), LO, CLEAR) == 0);
+	CHECK(tick(MS(4300)) == 1);
+	CHECK(ep.cls == CLS_UNCERTAIN && ep.flags == CLS_FLAG_DEGRADED);
+
+	/* Back, reading clear: normal classification resumes. */
+	CHECK(feed(MS(5000), HI, CLEAR) == 0);
+	CHECK(feed(MS(6000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(6300), LO, CLEAR) == 0);
+	CHECK(tick(MS(7300)) == 1);
+	CHECK(ep.cls == CLS_PET_SIZED && ep.flags == 0);
+}
+
+/*
+ * SYNTHETIC: a beam lost while blocked stops counting at that moment, and
+ * one that comes back already blocked is held, not a new episode.
+ */
+static void test_beam_lost_while_blocked(void)
+{
+	setup();
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(1000), HI, BLOCKED) == 0);
+	CHECK(feed(MS(1200), HI, CLS_UNKNOWN) == 0);
+	CHECK(feed(MS(1500), LO, CLEAR) == 0);
+	CHECK(tick(MS(2500)) == 1);
+	CHECK(ep.cls == CLS_UNCERTAIN && ep.flags == CLS_FLAG_DEGRADED);
+	CHECK(ep.both_ns == MS(200) && ep.hi_ns == MS(200));
+	CHECK(ep.end_ns == MS(1500));
+
+	CHECK(feed(MS(3000), HI, BLOCKED) == 0); /* back, already blocked */
+	CHECK(tick(MS(40000)) == 0);
+}
+
+/* SYNTHETIC: an unavailable door only makes the door context unknown. */
+static void test_door_unavailable(void)
+{
+	setup();
+	CHECK(feed(MS(500), DOOR, OPENED) == 0);
+	CHECK(feed(MS(900), DOOR, CLS_UNKNOWN) == 0);
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0);
+	CHECK(feed(MS(1000), HI, BLOCKED) == 0);
+	CHECK(feed(MS(1500), LO, CLEAR) == 0);
+	CHECK(feed(MS(1500), HI, CLEAR) == 0);
+	CHECK(tick(MS(2500)) == 1);
+	CHECK(ep.cls == CLS_HUMAN_SIZED && ep.flags == 0);
+	CHECK(ep.door == CLS_DOOR_UNKNOWN);
 }
 
 /* SYNTHETIC: repeating the current state is harmless. */
@@ -400,6 +574,13 @@ static const struct test tests[] = {
 	{ "rejects bad input", test_rejects_bad_input },
 	{ "configurable thresholds", test_config },
 	{ "repeated state", test_repeated_state },
+	{ "timeout: stuck beam, then recovery", test_timeout_stuck_beam },
+	{ "timeout found by next event", test_timeout_found_by_feed },
+	{ "timeout after re-block", test_timeout_after_reblock },
+	{ "beam blocked at startup", test_blocked_at_startup },
+	{ "upper beam unavailable", test_upper_unavailable },
+	{ "beam lost while blocked", test_beam_lost_while_blocked },
+	{ "door unavailable", test_door_unavailable },
 };
 
 int main(void)

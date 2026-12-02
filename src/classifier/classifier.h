@@ -22,6 +22,19 @@
  *           not change the size label, and an open door does not keep an
  *           episode open, so one long door-open period can hold many
  *           episodes.
+ *   timeout if a beam is still blocked cfg.max_episode_ns after the
+ *           episode started (someone standing in the doorway, a blocked
+ *           or misaligned beam), the episode ends there, flagged
+ *           CLS_FLAG_TIMED_OUT and labeled uncertain. Any beam still
+ *           blocked is then held (see below).
+ *   unknown every sensor starts CLS_UNKNOWN, and the caller sends
+ *           CLS_UNKNOWN when a sensor becomes unavailable. A beam that
+ *           goes from unknown straight to blocked is held: ignored until
+ *           it reads clear, because we never saw when that block began.
+ *           An episode during which any beam is unknown or held is
+ *           flagged CLS_FLAG_DEGRADED and labeled uncertain; the other
+ *           beam can still start episodes, so activity is not lost. An
+ *           unknown door only makes the door context unknown.
  *
  * TIMESTAMP ORDERING (caller contract)
  *   - Every t_ns / now_ns is CLOCK_MONOTONIC nanoseconds, the same clock
@@ -30,7 +43,8 @@
  *     are applied in call order. A call that goes backwards returns -1
  *     and changes nothing.
  *   - Episode end is decided by time, not by call: an episode whose quiet
- *     deadline (last beam clear + quiet_ns) is <= t has ended. cls_feed()
+ *     deadline (last beam clear + quiet_ns) is <= t has ended, and so has
+ *     one with a beam still blocked at its timeout deadline. cls_feed()
  *     first finishes such an episode, then applies its event, so an event
  *     at or after the deadline starts fresh, and one even 1 ns earlier is
  *     part of the old episode. cls_tick() is only needed when no events
@@ -73,10 +87,12 @@ struct cls_input {
 struct cls_config {
 	uint64_t quiet_ns;     /* both beams clear this long ends an episode */
 	uint64_t min_block_ns; /* shorter blocking counts only as "brief" */
+	uint64_t max_episode_ns; /* a beam blocked this long times it out */
 };
 
 #define CLS_DEFAULT_QUIET_NS     1000000000ull /* 1000 ms, uncalibrated */
 #define CLS_DEFAULT_MIN_BLOCK_NS   30000000ull /*   30 ms, uncalibrated */
+#define CLS_DEFAULT_MAX_EPISODE_NS 30000000000ull /* 30 s, uncalibrated */
 
 enum cls_class {
 	CLS_HUMAN_SIZED, /* both beams blocked at the same time */
@@ -91,22 +107,29 @@ enum cls_door {
 	CLS_DOOR_UNKNOWN, /* never seen open, and its state was unknown */
 };
 
+/* cls_episode.flags bits */
+#define CLS_FLAG_TIMED_OUT 0x1u /* ended by max_episode_ns, not by quiet */
+#define CLS_FLAG_DEGRADED  0x2u /* a beam was unknown or held during it */
+
 struct cls_episode {
 	enum cls_class cls;
 	enum cls_door door;
 	uint64_t start_ns;  /* first beam blocked */
-	uint64_t end_ns;    /* last beam cleared (not the quiet deadline) */
+	uint64_t end_ns;    /* last beam cleared (not the quiet deadline),
+			       or start_ns + max_episode_ns on a timeout */
 	uint64_t lo_ns;     /* total time beam_lo was blocked */
 	uint64_t hi_ns;     /* total time beam_hi was blocked */
 	uint64_t both_ns;   /* total time both were blocked together */
 	unsigned lo_blocks; /* clear -> blocked changes on beam_lo */
 	unsigned hi_blocks; /* clear -> blocked changes on beam_hi */
+	unsigned flags;     /* CLS_FLAG_* */
 };
 
 /* All fields are private to classifier.c; declared here for sizing. */
 struct classifier {
 	struct cls_config cfg;
 	enum cls_state state[CLS_NUM_SENSORS];
+	int held[CLS_NUM_SENSORS]; /* blocked, but ignored until clear */
 	uint64_t last_ns;    /* time of the latest feed/tick */
 	int open;            /* an episode is in progress */
 	uint64_t clear_ns;   /* when both beams last became clear */
@@ -118,8 +141,9 @@ struct classifier {
 void cls_default_config(struct cls_config *cfg);
 
 /*
- * Start with no episode open, both beams clear, and the door unknown.
- * Returns 0, or -1 if cfg is invalid (quiet_ns must be > 0).
+ * Start with no episode open and every sensor unknown; feed each sensor's
+ * initial reading next. Returns 0, or -1 if cfg is invalid (quiet_ns and
+ * max_episode_ns must be > 0).
  */
 int cls_init(struct classifier *c, const struct cls_config *cfg);
 
@@ -131,7 +155,10 @@ int cls_init(struct classifier *c, const struct cls_config *cfg);
 int cls_feed(struct classifier *c, const struct cls_input *in,
 	     struct cls_episode *out);
 
-/* Report the open episode if its quiet deadline is <= now_ns. Same returns. */
+/*
+ * Report the open episode if its quiet or timeout deadline is <= now_ns.
+ * Same returns as cls_feed().
+ */
 int cls_tick(struct classifier *c, uint64_t now_ns, struct cls_episode *out);
 
 /* The size rule, applied to a finished episode's totals. */
