@@ -45,7 +45,17 @@ Our software is written in C17 and uses libgpiod v2 to receive rising and fallin
 
 Right now, one process and one thread handle all three sensors. The program prints each event to the terminal and appends it to `events.log`. Each line has a timestamp, the sensor name, the GPIO number, and the new state. The log also records the starting state of each sensor and when the program starts and stops.
 
-**Current status:** All three sensors have been tested working together, and their events are being recorded to `events.log`. The program now also has an optional polling mode (`-p`, see Mechanism B). Human vs. pet classification, process isolation, automatic recovery, and the 48-hour soak test are planned but not done yet.
+**Current status:** All three sensors have been tested working together, and their events are being recorded to `events.log`. The program now also has an optional polling mode (`-p`, see Mechanism B). A first version of the activity classifier exists as a separate C module (`src/classifier/`, see below) with unit tests on synthetic data. It is not yet connected to the live sensors. Process isolation, automatic recovery, and the 48-hour soak test are planned but not done yet.
+
+### Activity Classification (first version, rules proposed)
+
+The classifier is pure C with no GPIO, file, clock, or IPC calls. The caller passes in each sensor state change with its monotonic timestamp, plus periodic time updates. That lets us test it on exact synthetic sequences now, and later feed it from the sensor processes. The rules below are our current proposal, not settled design. All timing values are configurable, uncalibrated guesses that we will tune with labeled trials once the beams are mounted.
+
+- An **episode** starts when a beam becomes blocked. It ends when both beams have been clear for a quiet window (1000 ms). We only label it at the end, so a lower-beam block is never called pet-sized while an upper-beam block could still follow.
+- **Human-sized:** both beams were blocked at the same time for at least 30 ms. **Pet-sized:** the lower beam was blocked for at least 30 ms and the upper beam never blocked. **Brief:** neither beam was blocked for 30 ms. We report these instead of assuming they are noise. **Uncertain:** anything else, including both beams blocked one after the other but never together.
+- The beams only tell us size. They do not tell us which direction someone went.
+- The **door** is context only: each episode records whether the door was open, closed, or unknown during it. An open door does not hold an episode open, so many episodes can happen while the door stays open.
+- An episode with a beam still blocked after 30 s **times out** as uncertain, and that beam is ignored until it clears. If a beam is **unavailable**, or was already blocked when we first saw it, the episodes during that time are marked degraded and labeled uncertain, but they are still recorded.
 
 ## 2. Operating System Mechanisms
 
@@ -196,9 +206,11 @@ I've been working on the Raspberry Pi setup, wiring the sensors, and writing the
 
 ### Jonah - Process Management, Mechanism E, and Classification (Proposed)
 
-Our proposed plan is for Jonah to take responsibility for the multi-process side of the project. This would involve separating sensor monitoring into different processes, getting those processes to communicate, and creating a supervisor that can restart them if something crashes. He would also take the lead on the logic that uses sensor events to distinguish human-sized and pet-sized activity.
+Our proposed plan is for Jonah to take responsibility for the multi-process side of the project. This would involve separating sensor monitoring into different processes, getting those processes to communicate, and creating a supervisor that can restart them if something crashes.
 
 These are proposed responsibilities, not features that have already been completed.
+
+**Update (2026-12-01):** This section first proposed Jonah as the lead on classification. Cole has since started implementing the classifier (`src/classifier/`). The revised overall split, with Cole on sensors, Mechanism B, and classification, and Jonah on Mechanism E, is still a proposal until Jonah agrees to it.
 
 ### Shared Responsibilities
 
