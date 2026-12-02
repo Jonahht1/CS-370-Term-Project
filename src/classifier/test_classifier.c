@@ -392,6 +392,38 @@ static void test_config(void)
 }
 
 /*
+ * SYNTHETIC: regression. min_block_ns = 0 used to be accepted, and then a
+ * lower-beam-only episode was called human-sized (both_ns >= 0 always
+ * holds). Every zero timing value must be rejected, and a rejected init
+ * must leave the classifier exactly as it was, open episode included.
+ */
+static void test_invalid_config_rejected(void)
+{
+	struct cls_config bad[3];
+	struct classifier before;
+
+	for (int i = 0; i < 3; i++)
+		cls_default_config(&bad[i]);
+	bad[0].quiet_ns = 0;
+	bad[1].min_block_ns = 0;
+	bad[2].max_episode_ns = 0;
+
+	setup();
+	CHECK(feed(MS(1000), LO, BLOCKED) == 0); /* episode in progress */
+	memcpy(&before, &c, sizeof(c));
+	for (int i = 0; i < 3; i++) {
+		CHECK(cls_init(&c, &bad[i]) == -1);
+		CHECK(memcmp(&before, &c, sizeof(c)) == 0);
+	}
+
+	/* The untouched classifier finishes the episode as before. */
+	CHECK(feed(MS(1400), LO, CLEAR) == 0);
+	CHECK(tick(MS(2400)) == 1);
+	CHECK(ep.cls == CLS_PET_SIZED && ep.both_ns == 0);
+	CHECK(ep.start_ns == MS(1000) && ep.lo_ns == MS(400));
+}
+
+/*
  * SYNTHETIC: a beam stuck blocked times out at exactly start + 30 s, is
  * then ignored until it clears, and normal episodes resume afterwards.
  */
@@ -574,6 +606,7 @@ static const struct test tests[] = {
 	{ "rejects bad input", test_rejects_bad_input },
 	{ "configurable thresholds", test_config },
 	{ "repeated state", test_repeated_state },
+	{ "zero thresholds rejected, state kept", test_invalid_config_rejected },
 	{ "timeout: stuck beam, then recovery", test_timeout_stuck_beam },
 	{ "timeout found by next event", test_timeout_found_by_feed },
 	{ "timeout after re-block", test_timeout_after_reblock },

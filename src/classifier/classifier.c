@@ -15,7 +15,12 @@ void cls_default_config(struct cls_config *cfg)
 
 int cls_init(struct classifier *c, const struct cls_config *cfg)
 {
-	if (cfg->quiet_ns == 0 || cfg->max_episode_ns == 0)
+	/*
+	 * All three must be > 0. min_block_ns = 0 would make both_ns >= 0
+	 * true for every episode, calling lower-beam-only activity human.
+	 */
+	if (cfg->quiet_ns == 0 || cfg->min_block_ns == 0 ||
+	    cfg->max_episode_ns == 0)
 		return -1;
 	memset(c, 0, sizeof(*c));
 	c->cfg = *cfg;

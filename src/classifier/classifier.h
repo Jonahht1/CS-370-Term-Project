@@ -82,7 +82,8 @@ struct cls_input {
 /*
  * Timing thresholds. UNCALIBRATED: the defaults are guesses made before
  * the beams were mounted in a doorway. Tune them from labeled live trials
- * and record the evidence before treating any value as final.
+ * and record the evidence before treating any value as final. Every
+ * field must be > 0; cls_init() rejects a zero.
  */
 struct cls_config {
 	uint64_t quiet_ns;     /* both beams clear this long ends an episode */
@@ -142,8 +143,9 @@ void cls_default_config(struct cls_config *cfg);
 
 /*
  * Start with no episode open and every sensor unknown; feed each sensor's
- * initial reading next. Returns 0, or -1 if cfg is invalid (quiet_ns and
- * max_episode_ns must be > 0).
+ * initial reading next. Returns 0, or -1 if cfg is invalid: quiet_ns,
+ * min_block_ns, and max_episode_ns must all be > 0. On -1, *c is not
+ * modified.
  */
 int cls_init(struct classifier *c, const struct cls_config *cfg);
 
