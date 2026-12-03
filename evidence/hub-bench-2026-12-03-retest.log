@@ -1,0 +1,18 @@
+2026-12-03 11:44:13.153 [mono 11422.342454330] hub start pid=19376 worker=../sensord/sensord progress=200ms (classifier thresholds uncalibrated; restarts not implemented yet)
+2026-12-03 11:44:13.153 [mono 11422.342676272] worker-started beam_lo gen=1 pid=19377
+2026-12-03 11:44:13.153 [mono 11422.342819881] worker-started beam_hi gen=1 pid=19378
+2026-12-03 11:44:13.153 [mono 11422.342974842] worker-started door gen=1 pid=19379
+2026-12-03 11:44:13.164 [mono 11422.353951521] reading door gen=1 seq=1 initial closed t=11422.343866424 rx=11422.353946003
+2026-12-03 11:44:13.168 [mono 11422.357750900] reading beam_lo gen=1 seq=1 initial clear t=11422.343930553 rx=11422.357745623
+2026-12-03 11:44:13.168 [mono 11422.357791437] reading beam_hi gen=1 seq=1 initial clear t=11422.343920071 rx=11422.357790492
+2026-12-03 11:44:18.508 [mono 11427.697956512] worker-stopped beam_hi gen=1 reason=bye unknown_from=11427.549649259 kill=no (restart not implemented yet)
+2026-12-03 11:44:18.508 [mono 11427.698042529] worker-stopped door gen=1 reason=bye unknown_from=11427.549479854 kill=no (restart not implemented yet)
+2026-12-03 11:44:18.508 [mono 11427.698054270] unavailable door gen=1: classifier sees it as unknown from t=11427.549479854
+2026-12-03 11:44:18.508 [mono 11427.698058881] unavailable beam_hi gen=1: classifier sees it as unknown from t=11427.549649259
+2026-12-03 11:44:18.512 [mono 11427.702158663] hub stopping: SIGTERM to workers
+2026-12-03 11:44:18.512 [mono 11427.702293217] worker-stopped beam_lo gen=1 reason=bye unknown_from=11427.549653555 kill=no (restart not implemented yet)
+2026-12-03 11:44:18.513 [mono 11427.702353846] worker-exit beam_lo gen=1 pid=19377 status=0
+2026-12-03 11:44:18.513 [mono 11427.702378309] worker-exit beam_hi gen=1 pid=19378 status=0
+2026-12-03 11:44:18.513 [mono 11427.702394512] worker-exit door gen=1 pid=19379 status=0
+2026-12-03 11:44:18.513 [mono 11427.702402698] unavailable beam_lo gen=1: classifier sees it as unknown from t=11427.549653555
+2026-12-03 11:44:18.515 [mono 11427.705343494] hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3

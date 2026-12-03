@@ -1,0 +1,21 @@
+2026-12-03 11:45:05.550 [mono 11474.740159319] hub start pid=19478 worker=../sensord/sensord progress=200ms (classifier thresholds uncalibrated; restarts not implemented yet)
+2026-12-03 11:45:05.551 [mono 11474.740394390] worker-started beam_lo gen=1 pid=19479
+2026-12-03 11:45:05.551 [mono 11474.740794848] worker-started beam_hi gen=1 pid=19480
+2026-12-03 11:45:05.551 [mono 11474.741001864] worker-started door gen=1 pid=19481
+2026-12-03 11:45:05.562 [mono 11474.751805749] reading beam_lo gen=1 seq=1 initial clear t=11474.741717540 rx=11474.751800101
+2026-12-03 11:45:05.562 [mono 11474.751853785] reading beam_hi gen=1 seq=1 initial clear t=11474.741717410 rx=11474.751852767
+2026-12-03 11:45:05.565 [mono 11474.755079153] reading door gen=1 seq=1 initial closed t=11474.741867020 rx=11474.755075856
+2026-12-03 11:45:11.092 [mono 11480.281529782] reading beam_lo gen=1 seq=30 edge blocked t=11480.281473283 rx=11480.281524023
+2026-12-03 11:45:12.702 [mono 11481.892226607] reading beam_lo gen=1 seq=40 edge clear t=11481.892186163 rx=11481.892220996
+2026-12-03 11:45:13.904 [mono 11483.093557475] episode #1 pet-sized door=closed start=11480.281473283 end=11481.892186163 lo=1610ms hi=0ms both=0ms decided=11482.892186163
+2026-12-03 11:45:17.575 [mono 11486.764411346] worker-stopped beam_lo gen=1 reason=bye unknown_from=11486.687459785 kill=no (restart not implemented yet)
+2026-12-03 11:45:17.575 [mono 11486.764503400] worker-stopped beam_hi gen=1 reason=bye unknown_from=11486.554593150 kill=no (restart not implemented yet)
+2026-12-03 11:45:17.575 [mono 11486.764518826] unavailable beam_hi gen=1: classifier sees it as unknown from t=11486.554593150
+2026-12-03 11:45:17.575 [mono 11486.764530474] worker-stopped door gen=1 reason=bye unknown_from=11486.554785721 kill=no (restart not implemented yet)
+2026-12-03 11:45:17.575 [mono 11486.764548603] unavailable door gen=1: classifier sees it as unknown from t=11486.554785721
+2026-12-03 11:45:17.575 [mono 11486.764555548] unavailable beam_lo gen=1: classifier sees it as unknown from t=11486.687459785
+2026-12-03 11:45:17.580 [mono 11486.770331309] hub stopping: SIGTERM to workers
+2026-12-03 11:45:17.681 [mono 11486.870615255] worker-exit beam_lo gen=1 pid=19479 status=0
+2026-12-03 11:45:17.681 [mono 11486.870667217] worker-exit beam_hi gen=1 pid=19480 status=0
+2026-12-03 11:45:17.681 [mono 11486.870687976] worker-exit door gen=1 pid=19481 status=0
+2026-12-03 11:45:17.685 [mono 11486.874585965] hub stop: episodes=1 readings_applied=8 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3

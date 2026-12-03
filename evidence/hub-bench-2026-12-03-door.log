@@ -1,0 +1,20 @@
+2026-12-03 11:47:33.214 [mono 11622.404264733] hub start pid=19711 worker=../sensord/sensord progress=200ms (classifier thresholds uncalibrated; restarts not implemented yet)
+2026-12-03 11:47:33.215 [mono 11622.404514323] worker-started beam_lo gen=1 pid=19712
+2026-12-03 11:47:33.215 [mono 11622.404678932] worker-started beam_hi gen=1 pid=19713
+2026-12-03 11:47:33.215 [mono 11622.404849078] worker-started door gen=1 pid=19714
+2026-12-03 11:47:33.226 [mono 11622.415670907] reading door gen=1 seq=1 initial closed t=11622.405573662 rx=11622.415665352
+2026-12-03 11:47:33.231 [mono 11622.420945324] reading beam_lo gen=1 seq=1 initial clear t=11622.405711419 rx=11622.420941212
+2026-12-03 11:47:33.231 [mono 11622.420978231] reading beam_hi gen=1 seq=1 initial clear t=11622.405712438 rx=11622.420977175
+2026-12-03 11:47:37.598 [mono 11626.788056411] reading door gen=1 seq=24 edge open t=11626.788016541 rx=11626.788051299
+2026-12-03 11:47:40.242 [mono 11629.432040873] reading door gen=1 seq=39 edge closed t=11629.432016929 rx=11629.432036151
+2026-12-03 11:47:43.429 [mono 11632.618570481] hub stopping: SIGTERM to workers
+2026-12-03 11:47:43.429 [mono 11632.618649962] worker-stopped beam_hi gen=1 reason=bye unknown_from=11632.416736686 kill=no (restart not implemented yet)
+2026-12-03 11:47:43.429 [mono 11632.618670369] worker-stopped door gen=1 reason=bye unknown_from=11632.425314876 kill=no (restart not implemented yet)
+2026-12-03 11:47:43.433 [mono 11632.623183906] worker-stopped beam_lo gen=1 reason=bye unknown_from=11632.416635206 kill=no (restart not implemented yet)
+2026-12-03 11:47:43.433 [mono 11632.623262331] worker-exit beam_lo gen=1 pid=19712 status=0
+2026-12-03 11:47:43.433 [mono 11632.623286367] worker-exit beam_hi gen=1 pid=19713 status=0
+2026-12-03 11:47:43.433 [mono 11632.623309163] worker-exit door gen=1 pid=19714 status=0
+2026-12-03 11:47:43.433 [mono 11632.623319997] unavailable beam_lo gen=1: classifier sees it as unknown from t=11632.416635206
+2026-12-03 11:47:43.433 [mono 11632.623327311] unavailable beam_hi gen=1: classifier sees it as unknown from t=11632.416736686
+2026-12-03 11:47:43.433 [mono 11632.623333496] unavailable door gen=1: classifier sees it as unknown from t=11632.425314876
+2026-12-03 11:47:43.437 [mono 11632.626894415] hub stop: episodes=0 readings_applied=8 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3
