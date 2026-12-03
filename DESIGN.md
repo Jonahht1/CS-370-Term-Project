@@ -6,7 +6,36 @@ Our project is a privacy-friendly room monitor built with a Raspberry Pi 5, two 
 
 The two break-beam sensors will be mounted vertically, one above the other. The lower sensor, `beam_lo`, is connected to GPIO17, and the upper sensor, `beam_hi`, is connected to GPIO22. The magnetic reed switch (`door`) uses GPIO27 to detect whether the door is open or closed.
 
-### Architecture Diagram
+There are two separate programs that read the sensors. They cannot run at the same time, because both request the same GPIO lines.
+
+- **The monitor (`src/hub/` and `src/sensord/`)** is the main system. Three sensor worker processes each watch one sensor and send readings to a central hub process. The hub puts the readings in time order, runs the classifier, and writes the log. This is Mechanism E (Section 2).
+- **`sensortest` (`tools/sensortest/`)** is a single-process tool that logs raw sensor changes. We keep it as a diagnostic tool and as the program for the Mechanism B comparison of edge events vs. polling.
+
+### Architecture Diagram: the monitor (hub and workers)
+
+```text
+ PHYSICAL SENSORS            beam_lo GPIO17    beam_hi GPIO22    door GPIO27
+                                   |                 |                 |
+ RASPBERRY PI 5                    v                 v                 v
+    Linux GPIO subsystem (kernel edge detection + timestamps), via libgpiod v2
+                                   |                 |                 |
+                                   v                 v                 v
+                               sensord           sensord           sensord
+                               (worker)          (worker)          (worker)
+                                   |                 |                 |
+                                   +------ one socketpair each --------+
+                                   |  64-byte messages: readings with
+                                   v  original timestamps + progress
+                       hub (one process, one poll() loop)
+                         order.c: puts readings in time order
+                         classifier.c: groups beam activity into episodes
+                                   |
+                                   | 1 line per reading, episode, or event;
+                                   v fsync() once per loop pass
+                               hub.log  ->  microSD storage
+```
+
+### Architecture Diagram: sensortest (diagnostic and Mechanism B tool)
 
 ```text
  PHYSICAL SENSORS
@@ -43,13 +72,19 @@ Each sensor's output is either HIGH or LOW, and the Pi sees an edge event whenev
 
 Our software is written in C17 and uses libgpiod v2 to receive rising and falling edge events from the Linux kernel. The program uses `poll()` to wait for events rather than continuously checking GPIO values. Each edge event has a kernel-generated monotonic timestamp.
 
-Right now, one process and one thread handle all three sensors. The program prints each event to the terminal and appends it to `events.log`. Each line has a timestamp, the sensor name, the GPIO number, and the new state. The log also records the starting state of each sensor and when the program starts and stops.
+In `sensortest`, one process and one thread handle all three sensors. It prints each event to the terminal and appends it to `events.log`. Each line has a timestamp, the sensor name, the GPIO number, and the new state. The log also records the starting state of each sensor and when the program starts and stops.
 
-**Current status:** All three sensors have been tested working together, and their events are being recorded to `events.log`. The program now also has an optional polling mode (`-p`, see Mechanism B). A first version of the activity classifier exists as a separate C module (`src/classifier/`, see below) with unit tests on synthetic data. It is not yet connected to the live sensors. Process isolation, automatic recovery, and the 48-hour soak test are planned but not done yet.
+In the monitor, each sensor has its own worker process (`sensord`), and the hub combines them. The hub logs every reading with its original kernel timestamp, every episode the classifier reports, and every worker start, failure, and exit (Section 2, Mechanism E).
+
+**Current status (2026-12-03):**
+
+- **Working now:** all three sensors are wired on a breadboard (not mounted in the doorway). `sensortest` logs them in edge-event mode or polling mode (Mechanism B). The monitor runs end to end: the hub starts three workers, receives and orders their readings, runs the classifier on them, logs the results, detects a failed worker and keeps classifying with the other sensors, and shuts down cleanly on Ctrl+C or SIGTERM.
+- **Evidence so far:** automated tests (classifier and ordering logic on SYNTHETIC sequences; worker and hub processes with SIMULATED sensor input; a short hardware smoke test of the worker), and hand-operated bench checks with the real sensors (`evidence/mechb-bench-tests-2026-11-15.md`, `evidence/hub-bench-2026-12-03.md`). These show that the pieces connect and behave as designed. They do **not** show doorway accuracy (the beams are not mounted and the thresholds are uncalibrated) or long-term reliability (no long run yet).
+- **Not built yet:** automatic restart of a failed worker, periodic health reports, log retention, the top-level build and README, and the measurements and the 48-hour run. Section 9 is the roadmap for all remaining work.
 
 ### Activity Classification (first version, rules proposed)
 
-The classifier is pure C with no GPIO, file, clock, or IPC calls. The caller passes in each sensor state change with its monotonic timestamp, plus periodic time updates. That lets us test it on exact synthetic sequences now, and later feed it from the sensor processes. The rules below are our current proposal, not settled design. All timing values are configurable, uncalibrated guesses that we will tune with labeled trials once the beams are mounted.
+The classifier is pure C with no GPIO, file, clock, or IPC calls. The caller passes in each sensor state change with its monotonic timestamp, plus periodic time updates. That lets us test it on exact synthetic sequences, and the hub now feeds it live readings from the sensor workers (through `src/hub/order.c`). The rules below are our current proposal, not settled design. All timing values are configurable, uncalibrated guesses that we will tune with labeled trials once the beams are mounted.
 
 - An **episode** starts when a beam becomes blocked. It ends when both beams have been clear for a quiet window (1000 ms). We only label it at the end, so a lower-beam block is never called pet-sized while an upper-beam block could still follow.
 - **Human-sized:** both beams were blocked at the same time for at least 30 ms. **Pet-sized:** the lower beam was blocked for at least 30 ms and the upper beam never blocked. **Brief:** neither beam was blocked for 30 ms. We report these instead of assuming they are noise. **Uncertain:** anything else, including both beams blocked one after the other but never together.
@@ -59,7 +94,7 @@ The classifier is pure C with no GPIO, file, clock, or IPC calls. The caller pas
 
 ## 2. Operating System Mechanisms
 
-Our project will use two operating system mechanisms: interrupt-driven sensor input (Mechanism B) and a multi-process architecture with fault recovery (Mechanism E). These mechanisms will help the room monitor respond to sensor activity and keep running reliably if part of the system fails.
+Our project uses two operating system mechanisms: interrupt-driven sensor input (Mechanism B) and a multi-process architecture with fault recovery (Mechanism E). These mechanisms will help the room monitor respond to sensor activity and keep running reliably if part of the system fails.
 
 ### Mechanism B: Interrupt-Driven Input
 
@@ -71,9 +106,26 @@ This mechanism is useful because our sensors only need attention when their stat
 
 **Status:** Edge-event monitoring is implemented and tested for all three sensors. A polling version is now implemented as an option in the same program (`sensortest -p [-i ms]`, default interval 10 ms). It requests no edge detection, reads the sensor levels at each interval, and logs only changes. Polling timestamps show when a change was observed, not when it happened, and changes shorter than the interval can be missed. Because kernel debounce only applies to edges, polling mode uses a 50 ms software debounce for the door, so door timestamps also include that confirmation wait. Both modes passed basic live manual bench tests with all three sensors (`evidence/mechb-bench-tests-2026-11-15.md`). Those tests were not accuracy or latency measurements. We still need to compare the two approaches by measuring CPU usage and event latency, and to test the debounce behavior quantitatively.
 
-### Mechanism E: Multi-Process Architecture (selected for implementation, not implemented)
+### Mechanism E: Multi-Process Architecture (first version implemented; restart and health reports not yet)
 
-**Status:** We have chosen this design and are implementing it in steps. So far three pieces exist: the message definitions (`src/common/msg.h`); the hub's pure-C ordering module (`src/hub/order.c`, which feeds the existing classifier and is tested only with SYNTHETIC sequences); and the sensor worker `sensord` (`src/sensord/`). The worker has automated SIMULATED tests (the real worker process and socket with fake GPIO input) and an automated hardware smoke test on the Pi (line settings, startup, progress, clean stop). It has not yet been tested with deliberate sensor activity on mounted sensors. A first runnable hub (`src/hub/hub.c`) now starts one worker per sensor, each on its own close-on-exec socketpair. It passes messages, socket EOF, and exit statuses to the ordering module. It stops workers the module declares failed, reaps every child, and is the only log writer. The log records readings with their original timestamps, episodes, timing faults, invalidations, discards, errors, and worker exits. It is tested with SIMULATED workers and passed hand-operated bench checks on the Pi with the real workers and sensors (`evidence/hub-bench-2026-12-03.md`; not mounted accuracy trials). **Not implemented yet:** automatic restart of a failed worker (its sensor stays unavailable until the hub is restarted), the hourly heartbeat with RSS and event counts, and log rotation. Right now `sensortest.c` still handles all three sensors in one process, and it will stay as our diagnostic and Mechanism B comparison tool. Ownership: we proposed that Jonah own Mechanism E, but that is still pending his agreement (see Section 7).
+**Status (2026-12-03):** the first version runs. Everything below this status note is the full design; where the code does not do something yet, it is marked **planned**.
+
+Implemented and tested:
+
+- **Message format** (`src/common/msg.h`): one fixed 64-byte message type.
+- **Sensor worker** `sensord` (`src/sensord/sensord.c`): one program, run once per sensor. It watches only its own GPIO line and sends readings with the kernel's original timestamps, progress promises, errors, and an orderly goodbye.
+- **Ordering module** (`src/hub/order.c`): pure C, no I/O. It orders the three workers' readings, feeds the classifier, detects broken promises (timing faults), and decides when a worker has failed. It already accepts a restarted worker (a new generation number) and is unit-tested for that, but the hub process does not use that ability yet.
+- **Hub process** (`src/hub/hub.c`): starts the three workers, each on its own close-on-exec socketpair; receives their messages; passes messages, socket end-of-file, and exit statuses to the ordering module; kills a worker when the module asks; collects (reaps) every exited child; and is the only process that writes a log (`hub.log`). The log records readings with their original timestamps and receive times, episodes, timing faults, invalidations, discards, worker errors, failures, and exits. On Ctrl+C or SIGTERM it stops every worker, waits for them (SIGKILL after 3 s), finishes classification, and writes a `hub stop` summary with event totals.
+- **Tests:** SYNTHETIC ordering tests (`src/hub/test_order.c`); SIMULATED-worker hub tests (`src/hub/test_hub.c`: normal flow and shutdown, one worker killed while the others continue, a malformed message, a worker program that cannot start); SIMULATED worker tests (`src/sensord/test_sensord.c`); and a hardware smoke test of the real workers (`src/sensord/hwtest.sh`, run on the Pi with `make hwtest`). The SYNTHETIC and SIMULATED suites pass with `make test` in `src/classifier`, `src/hub`, and `src/sensord` (rechecked 2026-12-03).
+- **Bench checks:** hand-operated runs on the Pi with the real workers and sensors (`evidence/hub-bench-2026-12-03.md`): one lower-beam block gave `pet-sized`, one both-beam block gave `human-sized`, door changes were logged, and every worker stopped cleanly. This is integration evidence, not doorway accuracy (the beams are not mounted) and not long-term reliability.
+
+**Not implemented yet (planned, see Section 9):**
+
+- **Automatic restart.** When a worker fails today, the hub logs it, marks that sensor unavailable (`unknown`), and keeps classifying with the other two. The sensor stays unavailable until the whole hub is restarted. The log line says `(restart not implemented yet)`.
+- **Periodic health reports** (at least hourly): process liveness, memory (RSS), CPU time, and event totals. Today the totals appear only once, in the `hub stop` line.
+- **Log retention**, clearer startup errors, a check of each `HELLO`'s pid and GPIO against what the hub started (the sensor and gen are checked; pid and GPIO are not), and a top-level build.
+
+`sensortest` stays as our diagnostic and Mechanism B comparison tool. Ownership of the remaining work is a proposal (Section 7).
 
 **Change since M2:** M2 described a separate supervisor process. In this design the central hub supervises the workers itself, because it is their parent and is the first to notice when one dies.
 
@@ -89,14 +141,14 @@ This mechanism is useful because our sensors only need attention when their stat
 ```
 
 - **`sensord`** (one program, three copies). Each copy requests only its own GPIO line, in edge-event mode, with the same bias and debounce settings as sensortest. It sends messages to the hub and writes nothing to disk.
-- **`hub`** starts the three workers and is the only process that writes logs. It runs a single `poll()` loop with no threads and no shared memory. It puts readings in order, feeds them to the existing classifier (`cls_feed` / `cls_tick`), and restarts any worker that fails.
+- **`hub`** starts the three workers and is the only process that writes logs. It runs a single `poll()` loop with no threads and no shared memory. It puts readings in order, feeds them to the existing classifier (`cls_feed` / `cls_tick`), and detects any worker that fails. Restarting a failed worker is **planned** (Section 9, task J1); today the sensor stays unavailable.
 - `sensortest` and the hub cannot run at the same time, because they request the same GPIO lines.
 
 #### Channel and file descriptors
 
 - Each worker gets its own `socketpair(AF_UNIX, SOCK_SEQPACKET)`. The channel has no address and no network stack, so it is local only. SEQPACKET keeps message boundaries and delivers each worker's messages in the order they were sent. The communication is one-way: workers send and the hub only receives.
 - Every descriptor the hub opens, including all sockets and the log, is created close-on-exec (`SOCK_CLOEXEC`, `O_CLOEXEC`). In the child, the worker's own end is `dup2`'d to fd 3, which clears close-on-exec for that one descriptor, and then the child calls `exec`. So a worker keeps only its own socket. It never holds the hub's end, another worker's socket, or the log. This matters because if a worker inherited another worker's socket, that socket would stay open after its real owner died, and the hub would never see the end-of-file that signals the death. The hub closes its copy of the child's end right after `fork`.
-- Each restart creates a new socketpair, so a dead worker's leftover messages can never arrive on its replacement's channel.
+- **Planned (J1):** each restart creates a new socketpair, so a dead worker's leftover messages can never arrive on its replacement's channel. (`start_worker` in `hub.c` already creates a fresh socketpair and generation number each time it is called; today it is only called once per sensor.)
 
 #### Messages
 
@@ -152,7 +204,7 @@ All times are CLOCK_MONOTONIC nanoseconds, which every process on the Pi shares.
 - **Timing faults:** a reading is *late* if its `t_event` is below that worker's last `safe_ns`, or below its previous reading's time. The hub logs it with its **original** timestamp and receive time, and counts it. It never changes the timestamp.
   - If `t_event ≥ T_c`, nothing at or after `t_event` has been fed yet. The reading is queued and fed in order, and no result changes. The fault is still logged, because it suggests `Q` is too small.
   - If `t_event < T_c`, the classifier has already moved past it and the reading cannot be fed.
-    1. The worker broke its promise, so its stream is no longer trusted. It is handled as a **dropped** failure (below): the late reading and the worker's other unfed readings are discarded and logged with their original timestamps, and the sensor becomes `unknown` at `T_c`. The open episode, if any, becomes degraded and is labeled uncertain. The late reading's state is never applied, even at `T_c`, because a newer reading from that sensor may already have been fed. The hub restarts the worker, and the sensor's next known state comes only from the new worker's fresh `INITIAL` reading.
+    1. The worker broke its promise, so its stream is no longer trusted. It is handled as a **dropped** failure (below): the late reading and the worker's other unfed readings are discarded and logged with their original timestamps, and the sensor becomes `unknown` at `T_c`. The open episode, if any, becomes degraded and is labeled uncertain. The late reading's state is never applied, even at `T_c`, because a newer reading from that sensor may already have been fed. The hub restarts the worker (planned, J1; today the sensor stays unknown), and the sensor's next known state comes only from the new worker's fresh `INITIAL` reading.
     2. Each episode has a **decision time**: its quiet deadline (`end + quiet_ns`), or `end` for a timeout. Decision times never decrease from one episode to the next. If the last reported episode's decision time is `≥ t_event`, the hub appends one `INVALIDATE` record: every reported episode with decision time `≥ t_event`, up to the last episode id, is invalid, because it might have come out differently with the reading. The hub only needs to remember the last episode's id and decision time, not a history.
 - **Bounded pending queue:** the queue holds 256 worker readings. Hub-generated `unknown` entries are not stored in it: each sensor has at most one pending `unknown` marker of its own.
   - It can only fill if one worker holds `W` back while the others keep sending, or a worker sends readings without `PROGRESS`.
@@ -168,9 +220,11 @@ All times are CLOCK_MONOTONIC nanoseconds, which every process on the Pi shares.
   - **Dropped** (protocol error, a timing fault that affects results, queue overflow): the stream is not trusted, so its unfed readings are discarded and the sensor becomes `unknown` at `T_c`.
 
   If a sensor fails again before its earlier `unknown` marker has been fed, the marker stays where it is, and the newer worker's unfed readings, which all come after it, are discarded as superseded. The other sensors keep classifying, and episodes that overlap the gap are degraded and labeled uncertain. The hub never invents a sensor state during recovery. A failed sensor stays unknown until a new worker's `INITIAL` reading arrives.
-- **Restart:** the hub reaps the old process first, so its GPIO line is free. It waits a backoff (0.5 s, doubling up to 30 s, reset after 60 s of stable running), reads the clock (`T_fork`), and starts `gen + 1`. The sensor rejoins `W` immediately with `F[s] = T_fork`. Every frontier is a clock reading the hub has already received, so `T_c ≤ W ≤ T_fork`. The new worker's `INITIAL` is stamped after `T_fork`, so it can always be fed in order. If no `HELLO` and `INITIAL` arrive within the startup timeout (3 s), that counts as another failure.
+- **Restart (planned, J1; `order.c` already supports it, `hub.c` does not do it yet):** the hub reaps the old process first, so its GPIO line is free. It waits a backoff (0.5 s, doubling up to 30 s, reset after 60 s of stable running), reads the clock (`T_fork`), and starts `gen + 1`. The sensor rejoins `W` immediately with `F[s] = T_fork`. Every frontier is a clock reading the hub has already received, so `T_c ≤ W ≤ T_fork`. The new worker's `INITIAL` is stamped after `T_fork`, so it can always be fed in order. If no `HELLO` and `INITIAL` arrive within the startup timeout (3 s), that counts as another failure.
 
 #### Example sequences (times in ms, `Q` = 10)
+
+These describe the full design. The ordering steps, including a restarted worker rejoining, are unit-tested in `src/hub/test_order.c`. In the running hub today, the "restarts" in examples 2 and 3 do not happen yet: the sensor stays unknown (Section 9, J1).
 
 1. **Delayed message, equal times.** beam_lo sends `READING active t=1000`, then `PROGRESS S=1040`. beam_hi's last progress is `S=990`, and its `READING active t=1000` is still in transit. Door: `S=1100`. So `W = 990`, nothing is fed, and the hub calls `cls_tick(990)`. Then beam_hi's reading arrives, followed by `PROGRESS S=1045`. Now `W = 1040`, both readings at `t=1000` are fed, beam_lo first (same time, lower sensor index), and the hub calls `cls_tick(1040)`. If the hub had simply sorted whatever had arrived, it would have fed beam_lo's reading early, and beam_hi's would then have been rejected as going backwards in time.
 2. **Late reading after the classifier advanced.** `T_c = 5000`. beam_lo, whose last promise was `S=4995`, sends `READING inactive t=4990` (for example, after a resync). Since 4990 < 5000, the hub logs a timing fault with t=4990 kept as is. It discards the reading, makes beam_lo `unknown@5000`, writes `INVALIDATE` for every episode with decision time ≥ 4990, and restarts beam_lo. beam_lo stays unknown until the new worker's `INITIAL`. If `T_c` had been 4980 instead, the reading would have been fed at 4990 and only the fault would be logged.
@@ -185,7 +239,7 @@ All times are CLOCK_MONOTONIC nanoseconds, which every process on the Pi shares.
 | `P` progress interval | 200 ms | Lower means faster reports but more wakeups |
 | `Q` queueing margin | 10 ms | An assumption. Every violation is logged as a timing fault. |
 | Stall and startup timeout | 3 s | Too short risks killing a slow worker under load |
-| Restart backoff | 0.5 s → 30 s | Reset after 60 s stable |
+| Restart backoff (planned, J1) | 0.5 s → 30 s | Reset after 60 s stable |
 | Pending queue / outbox | 256 / 64 | Overflow behavior described above |
 
 Targets we will measure and report: the delay from the last beam clearing to the episode being reported (aim: p95 within `quiet_ns + P + Q` plus 100 ms), the time from a crash to the hub detecting it and to the new `INITIAL` arriving (aim: under 10 s, Section 6), timing faults and lost edges over the 48-hour soak (aim: 0, all reported), and RSS and CPU per process.
@@ -205,32 +259,37 @@ Targets we will measure and report: the delay from the last beam clearing to the
 
 - Results wait for proof instead of guessing. In normal running this adds roughly `P + Q` of reporting delay, and up to the stall timeout while a worker is hung.
 - Progress messages cost about 5 wakeups per second per worker. That is one reason the Mechanism B CPU comparison stays in sensortest.
-- The hub supervises the workers, but nothing supervises the hub. If the hub dies, each worker exits within about 5 s. A system service manager could restart the hub. That is a possible addition, not part of this design.
+- The hub supervises the workers, but nothing supervises the hub. If the hub dies, each worker sees its socket hang up and exits (or, if the hub is alive but stuck, after 5 s with nothing sent). A system service manager could restart the hub. That is a possible addition, not part of this design.
 - The ordering logic (frontiers, the pending queue, `W`, timing faults) is pure C with no I/O, like the classifier (`src/hub/order.c`). That way it can be unit-tested with labeled SYNTHETIC sequences, including the five examples above (`src/hub/test_order.c`).
 
 ## 3. Failure Modes and Recovery
 
 There are several things that could go wrong with our room monitor. For each one, we want to know how we would recognize it, what the system should do, and what information would be available afterward.
 
+"Now" means the code does it today. "Planned" means it is in the roadmap (Section 9).
+
 | Failure | How We Detect It | Response | Log Evidence |
 |---|---|---|---|
-| Break-beam disconnected or misaligned | Unexpected readings, followed by a physical check | Check wiring and alignment; later, flag unreliable readings | Recent sensor events; warnings planned |
-| Reed switch stops working | Door reading does not change during testing | Keep monitoring the beams and check the switch | Last door state; warnings planned |
-| Missed GPIO events | Planned: check event sequence numbers for gaps | Planned: count missed events and avoid unreliable classifications | Event-loss warnings planned |
-| Monitoring program crashes | Program exits unexpectedly; supervisor planned | Restart manually for now; automatic restart later | Missing `stop` message |
-| Storage becomes full or fails | `write()` or `fsync()` reports an error | Print an error and exit | Terminal error; log may be incomplete |
-| Raspberry Pi loses power | Monitoring stops unexpectedly | Restart after power returns and inspect the log | Missing `stop` message or incomplete line |
-| Sensor worker crashes or hangs (selected design, not implemented) | Hub sees socket end-of-file, `waitpid`, or no progress for the stall timeout | Mark that sensor unknown, keep classifying with the others, restart with backoff (Section 2, Mechanism E) | Worker failure and restart lines with pid, gen, and exit status planned |
+| Break-beam disconnected or misaligned | Now: none automatic; unexpected readings, then a physical check. (A beam stuck blocked does end its episode as `TIMED-OUT` after 30 s.) | Check wiring and alignment | Readings and episodes in `hub.log` |
+| Reed switch stops working | Now: none automatic; the door reading does not change during testing | Keep classifying with the beams; check the switch | Last door reading in `hub.log` |
+| Missed GPIO events | Now: the worker checks the kernel's per-line sequence numbers for gaps and repeated edge directions | Now: the worker sends a `RESYNC unknown` reading and a non-fatal `ERROR`; the hub logs both, and affected episodes are labeled uncertain | `worker-error ... code=5` and `resync` readings |
+| Sensor worker crashes, exits, or hangs | Now: socket end-of-file, `waitpid`, fatal `ERROR`, protocol error, or no progress for 3 s (stall) | Now: SIGKILL if still running, reap it, mark that sensor `unknown`, keep classifying with the others. Planned (J1): restart it with backoff | `worker-failed`, `worker-exit` (exit status or signal), and `unavailable` lines with pid and gen; planned: a restart line |
+| Worker program cannot start | Now: the child exits with status 127 | Now: logged as a failure; the sensor stays unavailable. Planned (J1, J3): retry with backoff and log the reason | `worker-exit ... status=127`; the `exec` error itself is not logged yet |
+| Hub crashes | Workers see their socket hang up and exit, releasing their GPIO lines (if the hub is alive but stuck, they exit after 5 s with nothing sent) | Restart manually for now. Nothing supervises the hub (Section 2, Tradeoffs) | Missing `hub stop` line |
+| Storage becomes full or fails | `write()` or `fsync()` reports an error | The hub stops its workers and exits with status 1 (sensortest also exits) | Error on the terminal; log may be incomplete |
+| Raspberry Pi loses power | Monitoring stops unexpectedly | Restart after power returns and inspect the log | Missing `hub stop` line, or an incomplete last line |
 
 ### Current and Planned Recovery
 
-Right now, our program handles basic GPIO and file-writing errors and records when monitoring starts and stops. We've tested what happens when saving data fails, and the program correctly exits with an error.
+Right now, both programs handle GPIO and file-writing errors and record when monitoring starts and stops. We've tested that `sensortest` exits with an error when saving data fails. The hub detects a failed worker in every way listed above (tested with SIMULATED workers: a killed worker, a malformed message, a worker program that cannot start) and keeps classifying with the remaining sensors, marking affected episodes as degraded and uncertain.
 
-We still need to implement the supervisor, automatic sensor warnings, and checks for missed events. We'll test these features later to see whether the system actually handles the failures the way we've planned.
+Still to do (Section 9): automatic worker restart, periodic health reports, and real fault tests on the Pi (unplugging a sensor and `kill -9` on a live worker), with the detection, degraded running, and recovery visible in the log.
 
 ## 4. Storage and Data Design
 
-Our room monitor needs to save sensor activity so we can look back at it later, even after the program stops running. To do this, our C program saves sensor events to a file named `events.log` on the Raspberry Pi's microSD card.
+Our room monitor needs to save sensor activity so we can look back at it later, even after the program stops running. Both programs append to a log file on the Raspberry Pi's microSD card: `sensortest` writes `events.log`, and the hub writes `hub.log` (both names can be changed on the command line, and both default files are gitignored). Only the hub writes `hub.log`; the workers write nothing to disk.
+
+The subsections below describe `events.log` first. The hub's log follows the same rules (append only, `write()` then `fsync()`, owner-only permissions), with these differences: each line starts with the wall-clock time and the hub's monotonic time; it records readings (with original kernel timestamps and the hub's receive time), episodes with their label and timings, worker starts, errors, failures, and exits, and a `hub stop` summary with totals; and it is `fsync()`ed at the end of any pass of the hub's loop that wrote something (a pass waits at most 100 ms for messages, less when messages arrive).
 
 ### What We Record
 
@@ -255,7 +314,7 @@ The log is opened in append mode, so new events are added to the end of the file
 
 Since our project is meant to protect privacy, we don't collect any images or audio. We only record sensor states and timestamps. However, those timestamps can still reveal activity patterns, such as when someone is home, when they leave, or when they go to sleep, so we still treat the log as sensitive.
 
-Because of this, the log file is created with permissions that only let its owner (the user running the program) read and write it. Currently, the file keeps growing until we manually remove it. For the finished project, we plan to automatically delete older records, with a goal of keeping only the most recent seven days of activity.
+Because of this, the log file is created with permissions that only let its owner (the user running the program) read and write it. Currently, both files keep growing until we manually remove them. We still plan to limit how much activity history the device keeps (our earlier goal was the most recent seven days), but retention must never delete evidence the course requires, such as the raw 48-hour soak logs. Section 9 (J3) describes this task.
 
 ### Power Loss and Incomplete Writes
 
@@ -299,7 +358,7 @@ To figure out how well our room monitor works, we plan to run tests measuring ac
 
 ### Sensor Accuracy
 
-Once the sensors are mounted and classification is implemented, we plan to test how accurately the system distinguishes human-sized and pet-sized activity. We will do this by recording at least 30 test events using people and smaller objects passing through the doorway.
+The first version of the classifier is implemented and runs inside the hub. Once the beams are mounted, we plan to test how accurately the system distinguishes human-sized and pet-sized activity. We will do this by recording at least 30 test events using people and smaller objects passing through the doorway.
 
 For each test, we will record what actually passed through the doorway and compare it with what our program detected. Our goal is at least 90% accuracy for normal test cases. We will also record situations where the system cannot confidently determine what caused the interruption.
 
@@ -313,7 +372,7 @@ We will record the average, median, 95th percentile, and maximum detection times
 
 Our final system will need to run for at least 48 hours without anyone checking on it. During this test, we plan to log hourly updates showing whether the processes are running, how much memory they are using, and how many sensor events have been recorded.
 
-We will also intentionally cause problems, such as disconnecting a sensor or terminating a sensor process. Once we implement our supervisor, we want it to detect a crashed process and restart it within 10 seconds. We'll check the logs afterward to see whether the system recognized each problem and recovered correctly.
+We will also intentionally cause problems, such as disconnecting a sensor or terminating a sensor process. The hub already detects a crashed worker and keeps running with the other sensors. Once automatic restart is implemented (Section 9, J1), we want the hub to detect a crashed worker and have its replacement reporting again within 10 seconds. We'll check the logs afterward to see whether the system recognized each problem and recovered correctly.
 
 ### Storage Testing
 
@@ -323,23 +382,38 @@ Next, we plan to simulate unexpected shutdowns to see how much data could be los
 
 ## 7. Ownership Map (Proposed)
 
-Since this is a two-person project, we need to divide the work so that we're each responsible for different parts of the system. This is our initial plan based on what's already been completed and what still needs to be built. We may change some responsibilities after working through the remaining tasks together.
+Since this is a two-person project, we each need to be responsible for, and able to defend, specific parts of the system.
 
-### Cole - Hardware, Sensor Monitoring, and Mechanism B
+### What each of us has built so far
 
-I've been working on the Raspberry Pi setup, wiring the sensors, and writing the C code that monitors the GPIO pins and saves events to a log file. I'll continue to be responsible for these parts of the project, along with Mechanism B, which compares interrupt-driven sensor monitoring against traditional polling.
+This is history, not a proposal. Cole wired the sensors and wrote `tools/sensortest` (sensor monitoring and Mechanism B) and the first classifier (`src/classifier/`, merged in PR #3). Cole, working with Claude Code, also started the Mechanism E code on 2026-12-03 (`src/common/msg.h`, `src/hub/`, `src/sensord/`). The commit history is the record of who wrote what.
 
-### Jonah - Process Management, Mechanism E, and Classification (Proposed)
+### Revised split for the remaining work (proposed, 2026-12-03)
 
-Our proposed plan is for Jonah to take responsibility for the multi-process side of the project. This would involve separating sensor monitoring into different processes, getting those processes to communicate, and creating a supervisor that can restart them if something crashes.
+Cole supports this split. **Jonah has not confirmed it yet.** It is a proposal, and work can start on either side before it is settled. Section 9 explains each task.
 
-These are proposed responsibilities, not features that have already been completed.
+**Cole:**
 
-**Update (2026-12-01):** This section first proposed Jonah as the lead on classification. Cole has since started implementing the classifier (`src/classifier/`). The revised overall split, with Cole on sensors, Mechanism B, and classification, and Jonah on Mechanism E, is still a proposal until Jonah agrees to it.
+- Mounting and aligning the sensors in the doorway (C1)
+- Labeled doorway trials, classifier threshold tuning, and accuracy evaluation (C2)
+- The interrupt-vs-polling CPU and timing comparison for Mechanism B (C3)
+- Quantitative testing of the door's debounce (C4)
 
-### Shared Responsibilities
+**Jonah:**
 
-We'll both be involved in testing the finished system, reviewing each other's code, updating documentation, and preparing for the final demonstration. We also want to make sure we both understand how the entire project works, even if we're responsible for different parts of the code.
+- Automatic worker restart in the hub (J1)
+- Periodic health reports: process liveness, memory and CPU measurements, and event totals (J2)
+- Useful startup error messages, and log retention that keeps required evidence (J3)
+- The top-level `Makefile` and `README.md` (J4)
+
+**Both:**
+
+- Reviewing each other's code
+- Real fault tests on the Pi, the final 48-hour run, `EVALUATION.md`, and the demo (Section 9, "Shared finish")
+
+**Each of us, for our own work:** raw Claude Code transcripts, `PROMPTLOG.md`, `REFLECTION.md`, and preparing to explain and modify our own code line by line.
+
+**Earlier versions of this section:** M2 proposed Jonah as the classification lead. On 2026-12-01 Cole started the classifier, and the proposal changed to Cole on sensors, Mechanism B, and classification, and Jonah on Mechanism E. The split above replaces that proposal. Since much of Mechanism E now exists, Jonah's part is finishing it (restart, health reports, startup errors, retention) and the build, rather than building it from scratch.
 
 ## 8. AI-Use Plan
 
@@ -350,3 +424,115 @@ Rather than asking Claude to build the entire project at once, we've been workin
 We won't use Claude Code or any other AI model inside the actual room monitor. The finished program will be C code that runs locally on the Raspberry Pi, including our own rules for processing sensor events and making classifications. It won't need an AI service or an internet connection to work.
 
 We'll keep our project instructions in `CLAUDE.md`, save our raw Claude Code transcripts, review changes before committing them, and test the code on the Raspberry Pi. We also plan to review each other's work and use a separate Claude session to check for problems we may have missed. Our goal is to use AI as a tool to help with development, not as a replacement for understanding how the project works.
+
+## 9. Remaining-Work Roadmap
+
+This section lists everything left to build, measure, and submit, as of 2026-12-03. Each task says what it is in plain language, where the relevant code is, and how we will know it is done. Task IDs (J1, C2, ...) follow the proposed split in Section 7. That split is not confirmed yet, so treat the IDs as labels, not assignments.
+
+### Terms used here
+
+- **Worker:** one `sensord` process. It watches one sensor and sends messages to the hub.
+- **Hub:** the `hub` process. It starts the workers, orders their readings, runs the classifier, writes the log, and watches for failed workers.
+- **Generation (`gen`):** a number the hub gives each worker it starts for a sensor: 1 for the first, 2 for the first replacement, and so on. Every message carries it, so a message from an old worker is never mistaken for one from its replacement.
+- **Reap:** collect a finished child's exit status with `waitpid()`. Until a child is reaped it stays a "zombie" process entry.
+- **Socketpair:** a pair of connected local sockets with no network address. Each worker gets a fresh one.
+- **Backoff:** waiting longer between restarts each time a worker keeps failing, so a broken sensor cannot make the hub restart it in a tight loop.
+- **Unavailable / unknown:** after a worker fails, the hub tells the classifier that sensor's state is unknown from the failure time. Episodes that overlap that gap are marked **degraded** and labeled `uncertain`.
+- **Watermark / `safe_ns`:** each worker's promise of how far in time it has sent everything; the hub only classifies readings older than every worker's promise (Section 2, "Hub ordering rules").
+- **SYNTHETIC / SIMULATED:** SYNTHETIC tests feed hand-written sequences to pure-C logic. SIMULATED tests run the real processes with fake sensor input. Neither is live data.
+- **RSS:** resident set size, the physical memory a process is using.
+- **Soak:** the required 48-hour unattended run.
+
+### What the existing evidence does and does not show
+
+| Evidence | Shows | Does not show |
+|---|---|---|
+| SYNTHETIC unit tests (classifier, ordering) | The logic follows the written rules, including restart handling in `order.c` | That the rules are accurate in a doorway |
+| SIMULATED process tests (worker, hub) | Real processes, sockets, signals, reaping, and logging behave as designed | Behavior with real GPIO timing |
+| Hardware smoke test (`make hwtest`) | A real worker gets its line, reports a startup state and progress, and stops cleanly | Classification or failure handling |
+| Hand-operated bench checks (`evidence/mechb-bench-tests-2026-11-15.md`, `evidence/hub-bench-2026-12-03.md`) | The whole chain works with real sensors: three workers, ordering, classifier, log, clean stop | Accuracy (one unscripted action per check, beams not mounted, thresholds uncalibrated), latency, or reliability over time |
+
+### J1. Automatic worker restart (Jonah's proposed first milestone)
+
+**Goal:** when one worker fails, the hub replaces it while the other two keep running and classifying. Today the failed sensor stays unavailable until the whole hub is restarted.
+
+**First milestone check:** on the Pi, `kill -9` one live worker. The log shows the failure, the sensor becoming unavailable, a new worker for that sensor with the next `gen` and a new pid, and its first reading. The other two workers keep their pids and their readings keep appearing throughout.
+
+**Where the code is:**
+
+- `src/hub/hub.c`: `struct slot` (per-sensor pid, socket, gen, failed and kill flags); `on_order()` (the `ORD_OUT_WORKER_FAILED` case sets `failed` and `kill`); `act_on_failures()` (sends SIGKILL if asked, closes the old socket); `reap()` (collects exited children); `step()` (one loop pass); `start_worker()`; and the shutdown loop at the end of `main()`.
+- `src/hub/order.c`: `ord_worker_started()` already accepts a replacement: it requires the sensor to be down, the new `gen` to be higher, and the fork time to be at or after the classifier's time. `test_failure_and_restart()` in `src/hub/test_order.c` tests this with SYNTHETIC input. `order.c` should not need changes.
+- `src/hub/test_hub.c`: SIMULATED process tests.
+
+**How to extend the hub:**
+
+1. **Collect the old child before replacing it.** Only start a replacement once the old worker has been reaped (`slots[s].pid == 0`) and its socket is closed (`sock == -1`). The old process holds the sensor's GPIO line until it exits, so a new worker started earlier would fail to get the line. Some failures (exited, `BYE`, fatal `ERROR`) arrive with `kill=no` because the worker is expected to exit by itself. If it has not been reaped within a deadline (for example the same 3 s the shutdown uses), send SIGKILL.
+2. **Schedule retries without blocking the other sensors.** Never `sleep()` in the hub: the other workers' messages must keep being read. Instead, add to `struct slot` the time the next restart is due and the current backoff. Each pass of `step()` already wakes at least every 100 ms (`LOOP_MS`), so checking "failed, reaped, and due" there is enough. Backoff per the design: 0.5 s, doubling to at most 30 s, reset after the worker has run 60 s without failing (record when each gen started). Also retry when `start_worker()` itself fails (`socketpair` or `fork` error): today that leaves the slot with no worker and no `failed` flag, so it would never be retried.
+3. **Use a fresh connection and generation number.** Call `start_worker()`. It already increments `gen`, creates a new close-on-exec socketpair, reads the fork time, and calls `ord_worker_started()`. Check that call's return value, which is ignored today. Messages still in flight from the old worker will be logged as `discarded ... reason=stale` and change nothing.
+4. **Preserve unavailable periods and original timestamps.** The hub must not feed any made-up state during recovery. `order.c` already records the sensor as unknown from the failure time and brings it back only with the new worker's `INITIAL` reading. Log a restart line with the sensor, the old and new gen, the new pid, and the backoff used, so the unavailable period is readable from the log: from the `unavailable ... t=` line to the new gen's `initial ... t=` reading. Readings keep their original kernel timestamps, as today.
+5. **No restarts during shutdown.** Once `stop_requested` is set, schedule no new restarts and cancel pending ones. During shutdown every worker reports `BYE`, which the ordering module reports as a stop. Those must not trigger restarts. Check both ways of stopping: Ctrl+C in a terminal (the workers get SIGINT too, because they share the terminal's process group; see the note in `evidence/hub-bench-2026-12-03.md`) and SIGTERM sent to the hub alone.
+6. Update the text that says restart is missing: the `(restart not implemented yet)` log text in `on_order()`, the `hub start` line, the comment at the top of `hub.c`, and the docs.
+
+**Done when:**
+
+- A new SIMULATED test in `test_hub.c`: kill beam_hi's worker. The log shows `worker-failed beam_hi gen=1`, `worker-exit ... signal=9`, then `worker-started beam_hi gen=2` with a different pid, then a gen 2 `initial` reading. beam_lo and door keep their pids and have no failures. An episode during the gap is `uncertain` and `DEGRADED`; a both-beam episode after recovery is `human-sized` and not degraded.
+- `test_worker_exit_others_continue()` currently checks that the sensor stays unavailable. Once restart exists, that expectation is intentionally wrong. Update it in the same commit as the restart code, keep every other check, and say why in the commit message. Do not delete it.
+- Repeated failures: a worker that always exits right away is restarted with growing gaps, capped at 30 s, and the hub does not spin.
+- A worker program that cannot start is retried with backoff.
+- A stalled worker (sends its startup messages, then nothing) is killed after the stall timeout, reaped, and replaced.
+- SIGTERM during a backoff wait starts no new worker; the hub writes `hub stop`, exits 0, and leaves no child running.
+- `make test` and `make asan` pass in `src/hub`.
+- Live on the Pi: `kill -9` one real worker; the replacement's first reading arrives within 10 s (the Section 6 target). Save the log under `evidence/` with a short note, as was done for the bench checks.
+
+### J2. Periodic health reports
+
+**Goal:** the soak requires a log line at least every hour showing that the system is alive, how much memory it uses, and cumulative event counts. Today totals appear only in the final `hub stop` line.
+
+**Where the code is:** `step()` in `hub.c` (add a "health report due" check like the restart check in J1); `main()` (an option for the interval, so tests can use seconds instead of an hour); the counters in `struct ord_counts` (`o.n`: episodes, applied readings, timing faults, invalidations, discards, failures, overflows); and `drain()`, where each worker's `PROGRESS` message arrives with its own counters (`edges`, `readings`, `lost`, `resyncs` in `struct dm_msg`). The hub ignores those counters today.
+
+**What a report should contain:**
+
+- Hub uptime, and for each sensor: running or unavailable, pid, gen, restart count, and time since its last progress message.
+- Memory: RSS of the hub and of each worker. One local way is the `VmRSS` line in `/proc/<pid>/status`.
+- CPU time used so far by the hub and each worker. One local way is the `utime` and `stime` fields of `/proc/<pid>/stat`.
+- Event totals: the `o.n` counters, episodes per label (a new count), and the latest worker counters (edges, lost edges, resyncs).
+- A first report shortly after startup, so a short run also shows one.
+
+**Done when:** a SIMULATED test with a short interval sees at least two reports whose counts match the injected events; after a restart (J1) the report shows the new pid and gen and a higher restart count; a worker exiting while its `/proc` files are being read is handled without crashing; `make asan` passes; and a live run of a few hours shows hourly reports with RSS that does not keep growing.
+
+### J3. Useful startup errors and log retention
+
+**Startup errors.** Today some failures are hard to diagnose:
+
+- If the worker program cannot be executed, the child exits with status 127 and the log does not say why. That is how the two failed launches in `evidence/hub-bench-2026-12-03.md` looked. Options: check the worker path with `access(path, X_OK)` before starting, and/or pass the `exec` error number back to the hub through a close-on-exec pipe.
+- Worker errors are logged as numbers (`worker-error beam_lo gen=1 code=2 fatal`). Log the name from `enum dm_error` in `msg.h` as well. For example, code 2 means the line request was refused, which usually means `sensortest` or another hub is holding the line.
+- The design says the hub checks each `HELLO`'s pid and GPIO against what it started. `order.c` checks the sensor, gen, and message order, but not pid or GPIO. Add that check.
+
+**Log retention.** `hub.log` grows without limit. Choose and document a policy (for example, rotate to a numbered file at a size limit and keep a fixed number). It must never delete or cut evidence we need to submit, such as a soak log, and rotated files must stay owner-only (0600).
+
+**Done when:** a missing worker program, a busy GPIO line, and a bad `-P` value (today the hub passes it on unchecked and every worker exits with status 2) each produce one readable log or terminal line naming the cause; a test with a small size limit shows rotation keeps the newest lines without losing or duplicating any; and the policy is written in Section 4.
+
+### J4. Top-level build and README
+
+**Goal:** a TA can go from a clean Pi to the running system using only `README.md`.
+
+- A top-level `Makefile` that builds and tests every component (`tools/sensortest`, `src/classifier`, `src/hub`, `src/sensord`) with `make`, `make test`, and `make asan`. The spec also suggests `make memcheck`, `make soakcheck`, and `make deploy PI=pi@<host>`; those are optional.
+- `README.md`: packages to install (libgpiod v2 headers and the `gpiod` tools; confirm the exact package names on the Pi), the wiring table including the voltage dividers on the beam receivers, how to build, how to run the hub, where the log goes, and how to run the tests.
+- The hub's default worker path is `../sensord/sensord`, relative to the current directory. The README and Makefile must either run it from `src/hub` or pass `-w` explicitly.
+
+**Done when:** on a fresh clone, following the README word for word builds and starts the hub, and a top-level `make test` passes with `-Wall -Wextra -Werror`.
+
+### Cole's tasks (C1 to C4)
+
+- **C1. Mount and align the beams** in the doorway, `beam_lo` below `beam_hi`, and record the heights. Done when both beams read clear at rest and blocked when crossed, in a `sensortest` log saved under `evidence/`. Note: earlier bench logs (sensortest runs, and a hub smoke run at 11:32 on 2026-12-03) started with both beams blocked, while the later 2026-12-03 hub runs started with both clear. This was not investigated.
+- **C2. Labeled doorway trials, classifier tuning, and accuracy.** At least 30 labeled live trials (people, and pet-sized objects, labeled as stand-ins where no real pet is used). Tune the three thresholds in `cls_default_config()` (`src/classifier/classifier.c`; see `classifier.h`) on some trials and report accuracy on others. The hub currently always uses the defaults, so tuning may need hub options or new defaults. Done when `EVALUATION.md` has the raw logs, a table of true vs. predicted labels, and the accuracy against the 90% goal.
+- **C3. Mechanism B comparison:** CPU use and timing of `sensortest` in edge mode vs. polling mode, idle and under load, reporting mean, median, p95, and maximum (Section 6). Measuring latency needs a reference time for the real change; decide and document the method before collecting data.
+- **C4. Door debounce, measured.** Check the assumptions in Section 2 ("Assumptions vs. verified behavior"): when the debounced door timestamp falls relative to the physical change, and whether bounces are suppressed. Done when the method and numbers are in `EVALUATION.md`.
+
+### Shared finish (both of us, in this order)
+
+1. **Finish implementation and measurements.** J1 to J4 and C1 to C4 are done and merged.
+2. **Review and real fault tests.** Each of us reviews the other's code. On the Pi, with live sensors, run real faults: `kill -9` on a worker, and unplugging a sensor. Unplugging has never been tried; the log will show what the worker actually reports. Each fault's log must show detection, degraded running, and recovery.
+3. **Fix the build and configuration.** Record the commit hash, the exact command line, the thresholds, and the Pi OS and kernel version. No code or configuration changes during the run. If a bug forces a change, fix it, record the new build, and start the 48 hours over.
+4. **Run 48 continuous hours** with live sensors, mounted in the doorway. The log must show a timestamped startup, health reports at least hourly (liveness, RSS, event totals), at least one injected fault with detection, degradation, and recovery, and an orderly end (`hub stop`). Copy the raw logs into `evidence/` unchanged, with checksums, as was done for the bench checks.
+5. **Evaluation and submission.** Write `EVALUATION.md` from the measurements, trials, and soak; prepare the demo; check every item in the required-artifacts list in `CLAUDE.md`. Each of us copies out our own raw transcripts and finishes our own `PROMPTLOG.md` and `REFLECTION.md`.
