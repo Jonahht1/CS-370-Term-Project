@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-CS 370 (Operating Systems, CSU) term project for a two-person team. The assignment spec is not in the repo; the team will provide relevant requirements as work proceeds. The device is a camera-free doorway monitor that distinguishes person-sized from pet-sized entries (see `PROBLEM.md`). Planned mechanisms are B (interrupt vs. polling) and E (multi-process + supervisor). Keep this file current as the design, commands, and ownership map evolve. The spec requires this file to be checked in and kept current across milestones.
+CS 370 (Operating Systems, CSU) term project for a two-person team. The assignment spec is not in the repo; the team will provide relevant requirements as work proceeds. The device is a camera-free doorway monitor that distinguishes person-sized from pet-sized entries (see `PROBLEM.md`). Planned mechanisms are B (interrupt vs. polling) and E (multi-process + supervisor). Mechanism E's design (one shared `sensord` worker per sensor, plus a hub that orders readings, runs the classifier, writes all logs, and supervises; one SOCK_SEQPACKET socketpair per worker) is **selected for implementation, not implemented**. See `DESIGN.md` section 2. Keep this file current as the design, commands, and ownership map evolve. The spec requires this file to be checked in and kept current across milestones.
 
 The deliverable is a Raspberry Pi device with at least two sensors, running software the team wrote, that solves a real problem for a specific, nameable user. The test the spec keeps applying is: "who wants this, and why doesn't a phone app already solve it?"
 
@@ -60,9 +60,12 @@ The deliverable is a Raspberry Pi device with at least two sensors, running soft
 - `tools/sensortest/`: monitors all three sensors in one libgpiod v2 line request and appends timestamped state changes to a persistent log (`events.log` by default, gitignored; fsync'd after each batch). Two input modes for Mechanism B:
   - default, edge events: kernel edge detection and timestamps, 50 ms kernel debounce on the door.
   - `-p [-i ms]`, polling: no edge detection; reads the levels every 1–10000 ms (default 10) and logs only changes, tagged `polled`. Timestamps are when a change was observed, not when it happened. Short changes between samples can be missed. The door uses a 50 ms software debounce, so its timestamps include the confirmation wait. Each session's `mode` line in the log records the mode and interval.
-- Both modes passed basic live manual bench tests on the Pi (all three sensors, clean Ctrl+C stop): `evidence/mechb-bench-tests-2026-11-15.md`. These are not accuracy or latency measurements. Real sample lines for M3 are in `evidence/m3-sensor-events.log`.
+- Both modes passed basic live manual bench tests on the Pi (all three sensors, clean Ctrl+C stop): `evidence/mechb-bench-tests-2026-11-15.md`. These are not accuracy or latency measurements. Real sample lines for M3 are in `evidence/m3-sensor-events.log`. The full historical `events.log` from the 2026-10-27/28 bench runs (one more session than the M3 file) is preserved unchanged in `evidence/sensortest-events-2026-10-27-to-28.log`, with a note. It is historical sensor-test data, not classification or performance evidence.
 - `src/classifier/` (Cole, started 2026-12-01): pure-C activity classifier with no GPIO, I/O, clock, or IPC calls. It takes sensor state changes (`cls_feed`) and periodic time updates (`cls_tick`), groups beam activity into episodes, and labels each one `human-sized`, `pet-sized`, `brief`, or `uncertain`. The door only adds context (open, closed, or unknown). The rules are **proposed**, not established design, and all three thresholds are configurable and **uncalibrated** guesses: 1000 ms quiet window, 30 ms minimum block, 30 s maximum episode. The rules and the caller's timestamp-ordering contract are documented in `classifier.h`. Unit tests use only hand-written **SYNTHETIC** sequences, so they prove the logic does what the rules say, not that it is accurate in a doorway.
-- Not done yet: the CPU and latency comparison between the two modes, quantitative debounce testing, feeding the classifier live sensor events, calibrating its thresholds on mounted beams with labeled trials, multi-process/IPC with a supervisor, and the 48-hour soak.
+- `src/common/msg.h` and `src/hub/` (started 2026-12-03 on the `integration` branch): the fixed 64-byte worker→hub message, and `order.c`, the pure-C Mechanism E ordering module the hub will use. It has no GPIO, socket, process, clock, or file calls, and no allocation. It takes worker messages, lifecycle notices (started, exited), and supplied times; orders readings by each worker's exclusive `safe_ns` watermark; feeds the existing classifier; and reports applied inputs, episodes, timing faults, invalidations, discards, and failures through a callback. The policy is in `DESIGN.md` section 2. Its unit tests use only **SYNTHETIC** sequences. `hub.c` (2026-12-03) is the first runnable hub: `hub [-w worker] [-l log] [-P ms]` starts one worker per sensor on its own socketpair, feeds messages and exits to `order.c`, kills workers the module declares failed, reaps children, and writes a timestamped log (`hub.log` by default, mode 0600, gitignored). It does **not restart** failed workers yet (the sensor stays unavailable), and there is no heartbeat or resource report yet; both are the next milestone.
+- `src/sensord/` (started 2026-12-03 on `integration`): `sensord`, one worker program run once per sensor (`sensord <beam_lo|beam_hi|door> <gen>`, hub socket on fd 3). It requests only its own line (same bias and debounce as sensortest), and sends HELLO, INITIAL (read-window startup, or unknown), EDGE/RESYNC readings with original kernel timestamps, PROGRESS (after each batch and at least every 200 ms), ERROR, and BYE. Sends go through a bounded non-blocking outbox. It exits on hub hang-up, or after 5 s with nothing sendable. GPIO access is behind `line.h`: `line_gpiod.c` is real; `line_fake.c` is **SIMULATED** input, linked only into the test build `sensord-sim`. `sensord-recv` is a bench stand-in for the hub's side of one worker: it prints messages and checks them with `order.c`. It is not the hub.
+- Not done yet: the CPU and latency comparison between the two modes, quantitative debounce testing, calibrating its thresholds on mounted beams with labeled trials, automatic worker restart, the hourly heartbeat (RSS, counts), and the 48-hour soak.
+- Hub bench checks (2026-12-03, live, hand-operated, not mounted accuracy trials): `evidence/hub-bench-2026-12-03.md`. One lower-beam block gave `pet-sized`, one both-beam block gave `human-sized`, and door open/close readings were logged; all workers stopped cleanly. Two earlier launches failed with worker exit status 127 until `src/sensord` was rebuilt (cause not confirmed).
 
 Build and test (needs libgpiod v2 headers; `make test` needs the `gpiod` tools and runs on the Pi):
 
@@ -83,6 +86,28 @@ make test     # build and run the SYNTHETIC-sequence unit tests
 make asan     # same tests under ASan + UBSan
 ```
 
+Hub (pure C, builds anywhere; compiles `../classifier/classifier.c` in; the tests build SIMULATED workers in `../sensord`). The live hub runs the **real** worker, so build both (the real worker needs libgpiod v2); without `../sensord/sensord` every worker exits with status 127:
+
+```
+make -C src/sensord sensord   # real worker ./sensord
+cd src/hub
+make          # ./hub and the ordering tests
+make test     # SYNTHETIC ordering tests + hub tests with SIMULATED workers
+make asan     # same under ASan + UBSan
+./hub -w ../sensord/sensord -l hub.log   # live, needs GPIO17/22/27 free; Ctrl+C to stop
+```
+
+Sensor worker (`make test`/`make asan` run anywhere on Linux; `make` and `make hwtest` need libgpiod v2, and `make hwtest` needs the Pi with GPIO17/22/27 free):
+
+```
+cd src/sensord
+make          # ./sensord and ./sensord-recv
+make test     # SIMULATED: real worker process + socket, fake GPIO input
+make asan     # same under ASan + UBSan
+make hwtest   # ACTUAL hardware smoke test: line settings, INITIAL, PROGRESS, clean stop
+./sensord-recv beam_lo   # watch one real sensor (Ctrl+C to stop)
+```
+
 ## Architecture / Ownership
 
-Still mostly TBD. Cole wrote `tools/` (sensor monitoring, Mechanism B) and is implementing `src/classifier/`. `DESIGN.md` section 7 originally proposed Jonah as the classification lead, so the revised overall split (including Jonah owning Mechanism E: IPC, multi-process, and the supervisor) is still **proposed pending Jonah's agreement**. Appendix B of the spec suggests `make`, `make test`, `make asan`, `make memcheck`, `make soakcheck`, and `make deploy PI=pi@<host>`, with an ownership map by source directory.
+Still mostly TBD. Cole wrote `tools/` (sensor monitoring, Mechanism B) and the first version of `src/classifier/` (merged to `main` in PR #3). `DESIGN.md` section 7 originally proposed Jonah as the classification lead, so the revised overall split (including Jonah owning Mechanism E: IPC, multi-process, and the supervisor) is still **proposed pending Jonah's agreement**. The **required** deliverables are the ones under "Required repo artifacts" above (for example, a top-level `Makefile` and `README.md`; neither exists yet). Separately, Appendix B of the spec only **suggests** these build targets: `make`, `make test`, `make asan`, `make memcheck`, `make soakcheck`, and `make deploy PI=pi@<host>`, plus an ownership map by source directory. So far only `tools/sensortest`, `src/classifier`, `src/hub`, and `src/sensord` have their own Makefiles. `src/hub/` and `src/sensord/` (Mechanism E) were started by Cole with Claude on 2026-12-03, and who owns them is part of the pending split.

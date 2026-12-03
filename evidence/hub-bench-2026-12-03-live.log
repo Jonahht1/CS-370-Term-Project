@@ -1,0 +1,30 @@
+2026-12-03 11:39:59.705 [mono 11168.895268916] hub start pid=19098 worker=../sensord/sensord progress=200ms (classifier thresholds uncalibrated; restarts not implemented yet)
+2026-12-03 11:39:59.706 [mono 11168.895506191] worker-started beam_lo gen=1 pid=19099
+2026-12-03 11:39:59.706 [mono 11168.895654689] worker-started beam_hi gen=1 pid=19100
+2026-12-03 11:39:59.706 [mono 11168.895803447] worker-started door gen=1 pid=19101
+2026-12-03 11:39:59.710 [mono 11168.900167467] worker-failed beam_lo gen=1 reason=exited unknown_from=11168.895352934 kill=no (restart not implemented yet)
+2026-12-03 11:39:59.710 [mono 11168.900202559] unavailable beam_lo gen=1: classifier sees it as unknown from t=11168.895352934
+2026-12-03 11:39:59.710 [mono 11168.900216559] worker-failed beam_hi gen=1 reason=exited unknown_from=11168.895545413 kill=no (restart not implemented yet)
+2026-12-03 11:39:59.710 [mono 11168.900223244] unavailable beam_hi gen=1: classifier sees it as unknown from t=11168.895545413
+2026-12-03 11:39:59.710 [mono 11168.900232466] worker-failed door gen=1 reason=exited unknown_from=11168.895686392 kill=no (restart not implemented yet)
+2026-12-03 11:39:59.710 [mono 11168.900257354] worker-exit beam_lo gen=1 pid=19099 status=127
+2026-12-03 11:39:59.710 [mono 11168.900269910] worker-exit beam_hi gen=1 pid=19100 status=127
+2026-12-03 11:39:59.710 [mono 11168.900277910] worker-exit door gen=1 pid=19101 status=127
+2026-12-03 11:39:59.710 [mono 11168.900283428] unavailable door gen=1: classifier sees it as unknown from t=11168.895686392
+2026-12-03 11:41:22.487 [mono 11251.676650172] hub stopping: SIGTERM to workers
+2026-12-03 11:41:22.591 [mono 11251.780777106] hub stop: episodes=0 readings_applied=3 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3
+2026-12-03 11:41:37.890 [mono 11267.079882036] hub start pid=19191 worker=../sensord/sensord progress=200ms (classifier thresholds uncalibrated; restarts not implemented yet)
+2026-12-03 11:41:37.890 [mono 11267.080110274] worker-started beam_lo gen=1 pid=19192
+2026-12-03 11:41:37.890 [mono 11267.080281290] worker-started beam_hi gen=1 pid=19193
+2026-12-03 11:41:37.891 [mono 11267.080519102] worker-started door gen=1 pid=19194
+2026-12-03 11:41:37.897 [mono 11267.087240501] worker-failed beam_lo gen=1 reason=exited unknown_from=11267.079954369 kill=no (restart not implemented yet)
+2026-12-03 11:41:37.897 [mono 11267.087282185] unavailable beam_lo gen=1: classifier sees it as unknown from t=11267.079954369
+2026-12-03 11:41:37.897 [mono 11267.087295889] worker-failed beam_hi gen=1 reason=exited unknown_from=11267.080147051 kill=no (restart not implemented yet)
+2026-12-03 11:41:37.897 [mono 11267.087302000] unavailable beam_hi gen=1: classifier sees it as unknown from t=11267.080147051
+2026-12-03 11:41:37.897 [mono 11267.087311241] worker-failed door gen=1 reason=exited unknown_from=11267.080331845 kill=no (restart not implemented yet)
+2026-12-03 11:41:37.897 [mono 11267.087343203] worker-exit beam_lo gen=1 pid=19192 status=127
+2026-12-03 11:41:37.898 [mono 11267.087359073] worker-exit beam_hi gen=1 pid=19193 status=127
+2026-12-03 11:41:37.898 [mono 11267.087371758] worker-exit door gen=1 pid=19194 status=127
+2026-12-03 11:41:37.898 [mono 11267.087378740] unavailable door gen=1: classifier sees it as unknown from t=11267.080331845
+2026-12-03 11:42:11.952 [mono 11301.141876351] hub stopping: SIGTERM to workers
+2026-12-03 11:42:12.057 [mono 11301.247167641] hub stop: episodes=0 readings_applied=3 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3
