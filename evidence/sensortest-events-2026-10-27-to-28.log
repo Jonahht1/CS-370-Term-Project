@@ -1,0 +1,59 @@
+2026-10-27 10:56:51.338 sensortest start
+2026-10-27 10:56:51.338 [mono 9070.093389966] beam_lo (GPIO17) initial blocked
+2026-10-27 10:56:51.338 [mono 9070.093389966] beam_hi (GPIO22) initial blocked
+2026-10-27 10:56:51.338 [mono 9070.093389966] door    (GPIO27) initial open
+2026-10-27 10:57:00.876 [mono 9079.632016000] door    (GPIO27) falling closed
+2026-10-27 10:57:02.512 [mono 9081.268012034] door    (GPIO27) rising  open
+2026-10-27 10:57:03.284 [mono 9082.040012973] door    (GPIO27) falling closed
+2026-10-27 10:57:07.188 [mono 9085.944013655] door    (GPIO27) rising  open
+2026-10-27 10:57:09.141 sensortest stop
+2026-10-27 10:58:26.558 sensortest start
+2026-10-27 10:58:26.558 [mono 9165.313327605] beam_lo (GPIO17) initial blocked
+2026-10-27 10:58:26.558 [mono 9165.313327605] beam_hi (GPIO22) initial blocked
+2026-10-27 10:58:26.558 [mono 9165.313327605] door    (GPIO27) initial open
+2026-10-27 10:58:32.679 [mono 9171.434885543] beam_hi (GPIO22) rising  clear
+2026-10-27 10:58:38.635 [mono 9177.390525230] beam_hi (GPIO22) falling blocked
+2026-10-27 10:58:39.655 [mono 9178.410888761] beam_hi (GPIO22) rising  clear
+2026-10-27 10:58:41.842 [mono 9180.597440416] beam_hi (GPIO22) falling blocked
+2026-10-27 10:58:43.787 [mono 9182.542454306] beam_hi (GPIO22) rising  clear
+2026-10-27 10:58:43.826 [mono 9182.582048602] beam_hi (GPIO22) falling blocked
+2026-10-27 10:58:45.027 [mono 9183.782377358] beam_hi (GPIO22) rising  clear
+2026-10-27 10:58:45.129 [mono 9183.884174241] beam_hi (GPIO22) falling blocked
+2026-10-27 10:58:48.980 [mono 9187.736081135] beam_lo (GPIO17) rising  clear
+2026-10-27 10:58:50.738 [mono 9189.493500436] beam_lo (GPIO17) falling blocked
+2026-10-27 10:58:52.167 [mono 9190.922181746] beam_lo (GPIO17) rising  clear
+2026-10-27 10:58:56.004 [mono 9194.759513832] beam_lo (GPIO17) falling blocked
+2026-10-27 10:58:57.432 [mono 9196.187151283] beam_lo (GPIO17) rising  clear
+2026-10-27 10:58:58.365 [mono 9197.120252809] beam_lo (GPIO17) falling blocked
+2026-10-27 10:59:02.331 sensortest stop
+2026-10-28 13:03:26.148 sensortest start
+2026-10-28 13:03:26.148 [mono 103064.903486587] beam_lo (GPIO17) initial blocked
+2026-10-28 13:03:26.148 [mono 103064.903486587] beam_hi (GPIO22) initial blocked
+2026-10-28 13:03:26.148 [mono 103064.903486587] door    (GPIO27) initial open
+2026-10-28 13:03:36.200 [mono 103074.955845935] beam_hi (GPIO22) rising  clear
+2026-10-28 13:03:45.674 [mono 103084.429402347] beam_hi (GPIO22) falling blocked
+2026-10-28 13:03:56.611 [mono 103095.366638679] beam_lo (GPIO17) rising  clear
+2026-10-28 13:03:56.640 [mono 103095.395250497] beam_lo (GPIO17) falling blocked
+2026-10-28 13:03:57.608 [mono 103096.363385335] beam_lo (GPIO17) rising  clear
+2026-10-28 13:04:11.389 [mono 103110.145072391] beam_lo (GPIO17) falling blocked
+2026-10-28 13:04:16.436 [mono 103115.192019809] door    (GPIO27) falling closed
+2026-10-28 13:04:16.756 [mono 103115.512015105] door    (GPIO27) rising  open
+2026-10-28 13:04:17.756 [mono 103116.512017724] door    (GPIO27) falling closed
+2026-10-28 13:04:19.224 [mono 103117.980015195] door    (GPIO27) rising  open
+2026-10-28 13:04:19.332 [mono 103118.088016871] door    (GPIO27) falling closed
+2026-10-28 13:04:20.312 [mono 103119.068022893] door    (GPIO27) rising  open
+2026-10-28 13:04:20.524 [mono 103119.280013364] door    (GPIO27) falling closed
+2026-10-28 13:04:22.160 [mono 103120.916013506] door    (GPIO27) rising  open
+2026-10-28 13:04:25.064 [mono 103123.820011554] door    (GPIO27) falling closed
+2026-10-28 13:04:26.948 [mono 103125.704015663] door    (GPIO27) rising  open
+2026-10-28 13:04:27.008 [mono 103125.764015381] door    (GPIO27) falling closed
+2026-10-28 13:04:33.104 [mono 103131.860018005] door    (GPIO27) rising  open
+2026-10-28 13:04:33.880 [mono 103132.636013875] door    (GPIO27) falling closed
+2026-10-28 13:04:36.916 [mono 103135.672019058] door    (GPIO27) rising  open
+2026-10-28 13:04:37.272 [mono 103136.028021868] door    (GPIO27) falling closed
+2026-10-28 13:04:41.168 [mono 103139.924014060] door    (GPIO27) rising  open
+2026-10-28 13:04:41.560 [mono 103140.316021090] door    (GPIO27) falling closed
+2026-10-28 13:04:42.656 [mono 103141.412012459] door    (GPIO27) rising  open
+2026-10-28 13:04:43.104 [mono 103141.860012324] door    (GPIO27) falling closed
+2026-10-28 13:04:43.784 [mono 103142.540011738] door    (GPIO27) rising  open
+2026-10-28 13:04:46.216 sensortest stop
