@@ -5,3 +5,7 @@ CS370-TermProject.pdf
 
 # Sensor event logs (private: record when people are home)
 events.log
+
+# Classifier test binaries
+src/classifier/test_classifier
+src/classifier/test_classifier-asan

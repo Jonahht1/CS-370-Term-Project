@@ -61,7 +61,8 @@ The deliverable is a Raspberry Pi device with at least two sensors, running soft
   - default, edge events: kernel edge detection and timestamps, 50 ms kernel debounce on the door.
   - `-p [-i ms]`, polling: no edge detection; reads the levels every 1–10000 ms (default 10) and logs only changes, tagged `polled`. Timestamps are when a change was observed, not when it happened. Short changes between samples can be missed. The door uses a 50 ms software debounce, so its timestamps include the confirmation wait. Each session's `mode` line in the log records the mode and interval.
 - Both modes passed basic live manual bench tests on the Pi (all three sensors, clean Ctrl+C stop): `evidence/mechb-bench-tests-2026-11-15.md`. These are not accuracy or latency measurements. Real sample lines for M3 are in `evidence/m3-sensor-events.log`.
-- Not done yet: the CPU and latency comparison between the two modes, quantitative debounce testing, classification, multi-process/IPC with a supervisor, and the 48-hour soak.
+- `src/classifier/` (Cole, started 2026-12-01): pure-C activity classifier with no GPIO, I/O, clock, or IPC calls. It takes sensor state changes (`cls_feed`) and periodic time updates (`cls_tick`), groups beam activity into episodes, and labels each one `human-sized`, `pet-sized`, `brief`, or `uncertain`. The door only adds context (open, closed, or unknown). The rules are **proposed**, not established design, and all three thresholds are configurable and **uncalibrated** guesses: 1000 ms quiet window, 30 ms minimum block, 30 s maximum episode. The rules and the caller's timestamp-ordering contract are documented in `classifier.h`. Unit tests use only hand-written **SYNTHETIC** sequences, so they prove the logic does what the rules say, not that it is accurate in a doorway.
+- Not done yet: the CPU and latency comparison between the two modes, quantitative debounce testing, feeding the classifier live sensor events, calibrating its thresholds on mounted beams with labeled trials, multi-process/IPC with a supervisor, and the 48-hour soak.
 
 Build and test (needs libgpiod v2 headers; `make test` needs the `gpiod` tools and runs on the Pi):
 
@@ -74,6 +75,14 @@ make test     # reject bad options; for edge and polling modes, check applied li
 ./sensortest -p [-i ms] [logfile]    # polling mode
 ```
 
+Classifier (pure C, builds anywhere, no libgpiod needed):
+
+```
+cd src/classifier
+make test     # build and run the SYNTHETIC-sequence unit tests
+make asan     # same tests under ASan + UBSan
+```
+
 ## Architecture / Ownership
 
-TBD. Fill in once the design is chosen. A proposed, not final, split is in `DESIGN.md` section 7. Appendix B of the spec suggests `make`, `make test`, `make asan`, `make memcheck`, `make soakcheck`, and `make deploy PI=pi@<host>`, with an ownership map by source directory.
+Still mostly TBD. Cole wrote `tools/` (sensor monitoring, Mechanism B) and is implementing `src/classifier/`. `DESIGN.md` section 7 originally proposed Jonah as the classification lead, so the revised overall split (including Jonah owning Mechanism E: IPC, multi-process, and the supervisor) is still **proposed pending Jonah's agreement**. Appendix B of the spec suggests `make`, `make test`, `make asan`, `make memcheck`, `make soakcheck`, and `make deploy PI=pi@<host>`, with an ownership map by source directory.
