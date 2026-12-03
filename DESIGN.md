@@ -73,7 +73,7 @@ This mechanism is useful because our sensors only need attention when their stat
 
 ### Mechanism E: Multi-Process Architecture (selected for implementation, not implemented)
 
-**Status:** We have chosen this design and will implement it next. None of it exists yet. Right now `sensortest.c` still handles all three sensors in one process, and it will stay as our diagnostic and Mechanism B comparison tool. Ownership: we proposed that Jonah own Mechanism E, but that is still pending his agreement (see Section 7).
+**Status:** We have chosen this design and are implementing it in steps. So far only the message definitions (`src/common/msg.h`) and the hub's pure-C ordering module (`src/hub/order.c`, which feeds the existing classifier) exist. They are tested only with SYNTHETIC sequences. The `sensord` workers, the hub process, sockets, supervision, and logging are not implemented yet. Right now `sensortest.c` still handles all three sensors in one process, and it will stay as our diagnostic and Mechanism B comparison tool. Ownership: we proposed that Jonah own Mechanism E, but that is still pending his agreement (see Section 7).
 
 **Change since M2:** M2 described a separate supervisor process. In this design the central hub supervises the workers itself, because it is their parent and is the first to notice when one dies.
 
@@ -100,11 +100,11 @@ This mechanism is useful because our sensors only need attention when their stat
 
 #### Messages
 
-Every message has the same fixed size and carries `version`, `type`, `sensor`, `gen`, `seq`, and `safe_ns`. The program checks the size at compile time, and the hub rejects messages with the wrong version.
+Every message is the same fixed 64-byte struct (`src/common/msg.h`) and carries `version`, `type`, `sensor`, `gen`, `seq`, and `safe_ns`. The program checks the size and layout at compile time, and the hub rejects messages with the wrong version. A worker sends `HELLO` first, then its `INITIAL` reading, and only then anything else (`ERROR` and `BYE` are allowed any time after `HELLO`).
 
 | Type | Extra fields | When it is sent |
 |---|---|---|
-| `HELLO` | pid, GPIO, settings | First message from each worker. The hub checks that the sensor, gen, and GPIO match what it started. |
+| `HELLO` | pid, GPIO, debounce setting | First message from each worker. The hub checks that the sensor, gen, and GPIO match what it started. |
 | `READING` | `t_event_ns`, `state` (inactive / active / unknown), `kind` (`INITIAL`, `EDGE`, `RESYNC`), kernel line seqno | Startup state, each state change, and resynchronization |
 | `PROGRESS` | health counters (edges, readings, lost edges, resyncs) | On a schedule (see below), during activity as well as quiet periods |
 | `ERROR` | code, `fatal` | GPIO or socket problems. A worker exits after a fatal error. |
@@ -112,7 +112,7 @@ Every message has the same fixed size and carries `version`, `type`, `sensor`, `
 
 - **Sensor identity:** the hub already knows which sensor each socket belongs to. Any message whose `sensor` field does not match that socket is a protocol error.
 - **Restart identity:** `gen` is assigned by the hub, starts at 1, and goes up by 1 every time that sensor's worker is started. The hub logs `gen` together with the worker's pid.
-- **Sequence numbers:** `seq` is 0 on `HELLO` and goes up by 1 on every message for each (sensor, gen) pair. A repeated or missing seq, a bad version, a wrong sensor, or a `safe_ns` that goes backwards counts as a protocol error. The hub handles it as a worker failure.
+- **Sequence numbers:** `seq` is 0 on `HELLO` and goes up by 1 on every message for each (sensor, gen) pair. A repeated or missing seq, a bad version, a wrong sensor, a message out of the order above, a `safe_ns` that goes backwards, or a `safe_ns` or `t_event` later than the hub's receive time (a message cannot describe the future) counts as a protocol error. The hub handles it as a worker failure. A message from a worker instance that has already failed or been replaced is **stale**: it is logged as discarded and changes nothing. It is not a new failure.
 
 #### What each timestamp means
 
@@ -146,33 +146,36 @@ All times are CLOCK_MONOTONIC nanoseconds, which every process on the Pi shares.
 
 - **Frontier and watermark:** for each live worker, the frontier `F[s]` is the latest `safe_ns` the hub has received from it. The watermark is `W = min F[s]` over the live workers. If no worker is live, nothing can be in transit, so `W` is the hub's own clock reading.
 - **Feeding:** the hub holds readings in a pending queue. Each time `W` grows, it feeds every pending entry with `t < W` to `cls_feed` and then calls `cls_tick(W)`. It never ticks with its own clock while a worker is live. The boundary is strict (`t < W`), so by the time a time `t` is fed, **every** live worker has proven that it has sent all of its readings at `t`. The classifier already treats an event at exactly an episode's deadline as after that episode, so a later reading at `t = W` stays consistent with `cls_tick(W)`.
-- **Equal times:** pending entries are fed in the order `(t, origin, sensor, seq)`. Origin is 0 for a worker reading, 1 for a hub-generated `unknown` after a failure or timing fault, and 2 for a hub-generated resync state. Sensor order is `beam_lo`, `beam_hi`, `door`. Equal-time feeds are therefore deterministic, and so are replays from the log.
+- **Equal times:** pending entries are fed in the order `(t, origin, sensor, gen, seq)`. Origin is 0 for a worker reading and 1 for a hub-generated `unknown` after a failure. The hub never generates a known state. Sensor order is `beam_lo`, `beam_hi`, `door`. Equal-time feeds are therefore deterministic, and so are replays from the log.
 - **Classifier time:** `T_c` is the last time the hub passed to the classifier. It never goes backwards.
 - **Timing faults:** a reading is *late* if its `t_event` is below that worker's last `safe_ns`, or below its previous reading's time. The hub logs it with its **original** timestamp and receive time, and counts it. It never changes the timestamp.
   - If `t_event ≥ T_c`, nothing at or after `t_event` has been fed yet. The reading is queued and fed in order, and no result changes. The fault is still logged, because it suggests `Q` is too small.
   - If `t_event < T_c`, the classifier has already moved past it and the reading cannot be fed.
-    1. The hub queues `unknown` for that sensor at `T_c`, then the reading's state at `T_c`. The open episode, if any, becomes degraded and is labeled uncertain, and a blocked beam is held.
-    2. It appends an `INVALIDATE` record for every episode it reported at classifier time `≥ t_event`, because those episodes might have come out differently with the reading. It keeps a list of the last 32 reported episodes for this. If older episodes could be affected, the record gives the time range instead.
-- **Bounded pending queue:** the queue holds 256 readings, plus two reserved slots per sensor for hub-generated entries (an `unknown` and a resync state).
-  - It can only fill if one worker holds `W` back while the others keep sending. A worker sends `PROGRESS` after every batch of at most 16 readings, so no worker can fill it alone.
-  - On overflow, the hub treats the worker with the lowest frontier as stalled. It kills that worker, follows the failure path below, and `W` advances.
-  - If the queue is still full after that, the hub has a bug. It logs an internal error, invalidates results from the oldest pending time onward, re-initializes the classifier, and restarts all workers.
+    1. The worker broke its promise, so its stream is no longer trusted. It is handled as a **dropped** failure (below): the late reading and the worker's other unfed readings are discarded and logged with their original timestamps, and the sensor becomes `unknown` at `T_c`. The open episode, if any, becomes degraded and is labeled uncertain. The late reading's state is never applied, even at `T_c`, because a newer reading from that sensor may already have been fed. The hub restarts the worker, and the sensor's next known state comes only from the new worker's fresh `INITIAL` reading.
+    2. Each episode has a **decision time**: its quiet deadline (`end + quiet_ns`), or `end` for a timeout. Decision times never decrease from one episode to the next. If the last reported episode's decision time is `≥ t_event`, the hub appends one `INVALIDATE` record: every reported episode with decision time `≥ t_event`, up to the last episode id, is invalid, because it might have come out differently with the reading. The hub only needs to remember the last episode's id and decision time, not a history.
+- **Bounded pending queue:** the queue holds 256 worker readings. Hub-generated `unknown` entries are not stored in it: each sensor has at most one pending `unknown` marker of its own.
+  - It can only fill if one worker holds `W` back while the others keep sending, or a worker sends readings without `PROGRESS`.
+  - On overflow, the hub drops the worker with the lowest frontier (the one holding `W` back, lowest sensor on a tie) as a **dropped** failure, and `W` advances. It repeats this until there is room or the sending worker itself has been dropped, in which case the arriving reading is discarded too. Dropping a worker removes all of its queued readings, so this ends after at most three drops.
 - **Worker failure:** the hub detects a failed worker in four ways:
   - end-of-file on its socket, or `waitpid`;
   - a fatal `ERROR`;
   - a protocol error;
   - no `PROGRESS` for the stall timeout (default 3 s). The hub checks this only after it has drained every socket, so a hub slowed by a long `fsync` does not blame a worker. A stalled worker gets `SIGKILL`.
 
-  On failure, the hub keeps the readings it already received. It queues `unknown` for that sensor at `U = max(last safe_ns, last reading time)`, removes the sensor from `W`, and logs the pid, gen, and exit status. The other sensors keep classifying, and episodes that overlap the gap are degraded and labeled uncertain.
+  Failures come in two kinds, and both remove the sensor from `W` and are logged with pid, gen, and reason:
+  - **Kept** (end-of-file or `waitpid`, `BYE`, fatal `ERROR`, stall, startup timeout): the readings already received are still fed, and the sensor becomes `unknown` at `U = max(last safe_ns, last reading time)`.
+  - **Dropped** (protocol error, a timing fault that affects results, queue overflow): the stream is not trusted, so its unfed readings are discarded and the sensor becomes `unknown` at `T_c`.
+
+  If a sensor fails again before its earlier `unknown` marker has been fed, the marker stays where it is, and the newer worker's unfed readings, which all come after it, are discarded as superseded. The other sensors keep classifying, and episodes that overlap the gap are degraded and labeled uncertain. The hub never invents a sensor state during recovery. A failed sensor stays unknown until a new worker's `INITIAL` reading arrives.
 - **Restart:** the hub reaps the old process first, so its GPIO line is free. It waits a backoff (0.5 s, doubling up to 30 s, reset after 60 s of stable running), reads the clock (`T_fork`), and starts `gen + 1`. The sensor rejoins `W` immediately with `F[s] = T_fork`. Every frontier is a clock reading the hub has already received, so `T_c ≤ W ≤ T_fork`. The new worker's `INITIAL` is stamped after `T_fork`, so it can always be fed in order. If no `HELLO` and `INITIAL` arrive within the startup timeout (3 s), that counts as another failure.
 
 #### Example sequences (times in ms, `Q` = 10)
 
 1. **Delayed message, equal times.** beam_lo sends `READING active t=1000`, then `PROGRESS S=1040`. beam_hi's last progress is `S=990`, and its `READING active t=1000` is still in transit. Door: `S=1100`. So `W = 990`, nothing is fed, and the hub calls `cls_tick(990)`. Then beam_hi's reading arrives, followed by `PROGRESS S=1045`. Now `W = 1040`, both readings at `t=1000` are fed, beam_lo first (same time, lower sensor index), and the hub calls `cls_tick(1040)`. If the hub had simply sorted whatever had arrived, it would have fed beam_lo's reading early, and beam_hi's would then have been rejected as going backwards in time.
-2. **Late reading after the classifier advanced.** `T_c = 5000`. beam_lo, whose last promise was `S=4995`, sends `READING inactive t=4990` (for example, after a resync). Since 4990 < 5000, the hub logs a timing fault with t=4990 kept as is. It feeds beam_lo `unknown@5000`, then `inactive@5000`, and writes `INVALIDATE` for every episode reported at classifier time ≥ 4990. If `T_c` had been 4980 instead, the reading would have been fed at 4990 and only the fault would be logged.
+2. **Late reading after the classifier advanced.** `T_c = 5000`. beam_lo, whose last promise was `S=4995`, sends `READING inactive t=4990` (for example, after a resync). Since 4990 < 5000, the hub logs a timing fault with t=4990 kept as is. It discards the reading, makes beam_lo `unknown@5000`, writes `INVALIDATE` for every episode with decision time ≥ 4990, and restarts beam_lo. beam_lo stays unknown until the new worker's `INITIAL`. If `T_c` had been 4980 instead, the reading would have been fed at 4990 and only the fault would be logged.
 3. **Crash and restart.** beam_hi gen 2 sent `S=7000` and then `READING active t=7005`, and was killed with `kill -9` at about 7300. The hub sees end-of-file, queues `unknown@7005` after the real reading at 7005, and leaves beam_hi out of `W`. beam_lo and the door keep `W` moving. At about 7800, `T_fork = 7800` and gen 3 starts, so `W ≤ 7800`. Gen 3's read window is clean, and it sends `INITIAL active t=7812` and then `PROGRESS S=7815`. Because the beam is blocked coming from unknown, the classifier holds it until it clears, so the block that started before the restart is not measured wrongly.
 4. **Change during the startup read.** `T1=2000.00`, the level reads clear, `T2=2000.04`, and a falling edge (blocked) has `ts=2000.02`, inside the window. The worker discards it and tries again: `T1=2000.10`, the level reads blocked, `T2=2000.13`, no edges in the window. It sends `INITIAL active t=2000.13`.
-5. **Overflow.** beam_lo is chattering (misaligned) while the door worker hangs and stops sending progress. `W` is stuck at the door's frontier and the pending queue fills. The hub kills the door worker as stalled and queues `door unknown@U`. `W` advances and the queue drains. Beam episodes continue, with the door context unknown.
+5. **Overflow.** beam_lo is chattering (misaligned) while the door worker hangs and stops sending progress. `W` is stuck at the door's frontier and the pending queue fills. The hub drops the door worker (lowest frontier), discards its unfed readings, and makes the door `unknown@T_c`. `W` advances and the queue drains. Beam episodes continue, with the door context unknown.
 
 #### Settings and targets (configurable; to be measured, not guaranteed)
 
@@ -182,7 +185,7 @@ All times are CLOCK_MONOTONIC nanoseconds, which every process on the Pi shares.
 | `Q` queueing margin | 10 ms | An assumption. Every violation is logged as a timing fault. |
 | Stall and startup timeout | 3 s | Too short risks killing a slow worker under load |
 | Restart backoff | 0.5 s → 30 s | Reset after 60 s stable |
-| Pending queue / outbox | 256 (+6) / 64 | Overflow behavior described above |
+| Pending queue / outbox | 256 / 64 | Overflow behavior described above |
 
 Targets we will measure and report: the delay from the last beam clearing to the episode being reported (aim: p95 within `quiet_ns + P + Q` plus 100 ms), the time from a crash to the hub detecting it and to the new `INITIAL` arriving (aim: under 10 s, Section 6), timing faults and lost edges over the 48-hour soak (aim: 0, all reported), and RSS and CPU per process.
 
@@ -202,7 +205,7 @@ Targets we will measure and report: the delay from the last beam clearing to the
 - Results wait for proof instead of guessing. In normal running this adds roughly `P + Q` of reporting delay, and up to the stall timeout while a worker is hung.
 - Progress messages cost about 5 wakeups per second per worker. That is one reason the Mechanism B CPU comparison stays in sensortest.
 - The hub supervises the workers, but nothing supervises the hub. If the hub dies, each worker exits within about 5 s. A system service manager could restart the hub. That is a possible addition, not part of this design.
-- The ordering logic (frontiers, the pending queue, `W`, timing faults) will be pure C with no I/O, like the classifier. That way it can be unit-tested with labeled SYNTHETIC sequences, including the five examples above.
+- The ordering logic (frontiers, the pending queue, `W`, timing faults) is pure C with no I/O, like the classifier (`src/hub/order.c`). That way it can be unit-tested with labeled SYNTHETIC sequences, including the five examples above (`src/hub/test_order.c`).
 
 ## 3. Failure Modes and Recovery
 
