@@ -44,6 +44,15 @@ enum dm_kind {
 	DM_RESYNC = 3,  /* state after lost edges (often unknown) */
 };
 
+/* ERROR codes (sent in dm_msg.kind). */
+enum dm_error {
+	DM_ERR_GPIO_OPEN = 1,         /* fatal: chip could not be opened */
+	DM_ERR_GPIO_REQUEST = 2,      /* fatal: line request refused (busy?) */
+	DM_ERR_GPIO_READ = 3,         /* fatal: reading level or events failed */
+	DM_ERR_STARTUP_UNSTABLE = 4,  /* not fatal: INITIAL sent as unknown */
+	DM_ERR_EVENTS_LOST = 5,       /* not fatal: seqno gap or repeated edge */
+};
+
 struct dm_msg {
 	uint16_t version;    /* DM_VERSION */
 	uint8_t type;        /* enum dm_type */

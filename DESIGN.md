@@ -73,7 +73,7 @@ This mechanism is useful because our sensors only need attention when their stat
 
 ### Mechanism E: Multi-Process Architecture (selected for implementation, not implemented)
 
-**Status:** We have chosen this design and are implementing it in steps. So far only the message definitions (`src/common/msg.h`) and the hub's pure-C ordering module (`src/hub/order.c`, which feeds the existing classifier) exist. They are tested only with SYNTHETIC sequences. The `sensord` workers, the hub process, sockets, supervision, and logging are not implemented yet. Right now `sensortest.c` still handles all three sensors in one process, and it will stay as our diagnostic and Mechanism B comparison tool. Ownership: we proposed that Jonah own Mechanism E, but that is still pending his agreement (see Section 7).
+**Status:** We have chosen this design and are implementing it in steps. So far three pieces exist: the message definitions (`src/common/msg.h`); the hub's pure-C ordering module (`src/hub/order.c`, which feeds the existing classifier and is tested only with SYNTHETIC sequences); and the sensor worker `sensord` (`src/sensord/`). The worker has automated SIMULATED tests (the real worker process and socket with fake GPIO input) and an automated hardware smoke test on the Pi (line settings, startup, progress, clean stop). It has not yet been tested with deliberate sensor activity on mounted sensors. The hub process itself (sockets for all three workers, supervision, restart, logging) is not implemented yet. Right now `sensortest.c` still handles all three sensors in one process, and it will stay as our diagnostic and Mechanism B comparison tool. Ownership: we proposed that Jonah own Mechanism E, but that is still pending his agreement (see Section 7).
 
 **Change since M2:** M2 described a separate supervisor process. In this design the central hub supervises the workers itself, because it is their parent and is the first to notice when one dies.
 
@@ -107,7 +107,7 @@ Every message is the same fixed 64-byte struct (`src/common/msg.h`) and carries 
 | `HELLO` | pid, GPIO, debounce setting | First message from each worker. The hub checks that the sensor, gen, and GPIO match what it started. |
 | `READING` | `t_event_ns`, `state` (inactive / active / unknown), `kind` (`INITIAL`, `EDGE`, `RESYNC`), kernel line seqno | Startup state, each state change, and resynchronization |
 | `PROGRESS` | health counters (edges, readings, lost edges, resyncs) | On a schedule (see below), during activity as well as quiet periods |
-| `ERROR` | code, `fatal` | GPIO or socket problems. A worker exits after a fatal error. |
+| `ERROR` | code, `fatal` | GPIO problems (fatal: chip open, line request, read) and notices (not fatal: unstable startup, lost events). A worker exits after a fatal error. |
 | `BYE` | none | Orderly exit after SIGTERM, which separates a clean shutdown from a crash |
 
 - **Sensor identity:** the hub already knows which sensor each socket belongs to. Any message whose `sensor` field does not match that socket is a protocol error.
@@ -127,20 +127,21 @@ All times are CLOCK_MONOTONIC nanoseconds, which every process on the Pi shares.
 
 #### Worker rules
 
-- **Computing `S`:** the worker drains its edge-event queue. It then reads the clock (`T_check`) and confirms the queue is empty, either with a zero-timeout `poll()` or because a blocking `poll()` returned 0. Then `S = T_check − Q`. Here `Q` is a configurable margin (default 10 ms) for the **assumption** that the kernel makes an edge readable within `Q` of its timestamp. If the kernel is ever slower than that, the hub detects it as a timing fault (below). The margin does not hide it.
+- **Computing `S`:** the worker drains its edge-event queue. It then reads the clock (`T_check`) and confirms the queue is empty, either with a zero-timeout `poll()` or because a blocking `poll()` returned 0. Then `S = T_check − Q`. Here `Q` is a configurable margin (default 10 ms) for the **assumption** that the kernel makes an edge readable within `Q` of its timestamp. If the kernel is ever slower than that, the hub detects it as a timing fault (below). The margin does not hide it. After reading edges, the worker may also use `S = last edge time + 1`, because one line's events are queued in time order. That bound needs no margin and lets `S` advance while a sensor is changing continuously. If that ordering ever fails, the hub also sees it as a timing fault, because timestamps are never changed.
 - **Progress schedule:** the worker sends a `PROGRESS` after every drained batch that contained readings, and in any case at least every `P` (default 200 ms). It checks the `P` deadline after every batch, not only when `poll()` times out, so a sensor that is changing continuously still sends progress and health.
 - **Startup (and restart):**
   1. Request the line with edge detection. Read `T1`, read the level `v`, read `T2`.
   2. Wait until the clock reaches `T2 + Q`, then drain the queued edges.
   3. Edges with `ts < T1` happened before the read, so `v` already includes them; discard them. If any edge has `T1 ≤ ts ≤ T2`, the sensor changed while we were reading and `v` cannot be trusted. Discard those edges and start again from step 1, up to 3 tries.
-  4. If the read window was clean, send `INITIAL v` with `t_event = T2`. Edges with `ts > T2` follow as normal `EDGE` readings.
+  4. If the read window was clean, send `INITIAL v` with `t_event = T2`. Edges with `ts > T2` (at most 16) follow as normal `EDGE` readings. More than 16, or a queue that is still busy after 8 batches, counts as a disturbed window.
   5. If all 3 tries were disturbed, send `INITIAL unknown` at the last `T2`. The direction of the next edge establishes the state from that edge's timestamp onward. The classifier treats unknown→blocked as held (ignored until clear), so a block that was already in progress is never measured from the wrong start.
-- **Edges and resynchronization:** an edge produces a `READING` only when it changes the state. If the kernel's per-line seqno skips a number (lost edges), or an edge's direction matches the current state (an opposite edge must have been missed), the worker sends `RESYNC unknown` at the timestamp `L` of the last good edge. It then sends the new edge's state at its own timestamp. `L` is the truth, even when it is older than a promise already sent, so the hub's timing-fault rule handles it.
+- **Edges and resynchronization:** an edge produces a `READING` only when it changes the state. If the kernel's per-line seqno skips a number (lost edges), or an edge's direction matches the current state (an opposite edge must have been missed), the worker sends `RESYNC unknown` at the timestamp `L` of the last good edge. It then sends the new edge's state at its own timestamp. `L` is the truth, even when it is older than a promise already sent, so the hub's timing-fault rule handles it. In practice `L` is almost always behind the worker's last promise, so lost edges usually become a hub timing fault and often a restart. A non-fatal `ERROR` (events lost) goes with each resync. If the state is already unknown, there is nothing to resync: the next edge simply establishes it. The first edge the worker sees sets the seqno baseline, because the kernel's starting seqno has not been verified on the Pi 5. Edges lost before that first one cannot be detected.
 - **Bounded, non-blocking sends:** the worker's socket is non-blocking (`MSG_DONTWAIT | MSG_NOSIGNAL`), and messages go through a small outbox (64 messages).
   - If a send would block, the message waits in the outbox, and the worker also waits for `POLLOUT`.
-  - A newer `PROGRESS` replaces an unsent older one.
+  - A newer `PROGRESS` replaces an unsent older one **only if it is the last message in the outbox**. If readings are queued after it, replacing it would promise past readings not yet sent, so a new `PROGRESS` is appended instead.
   - While the outbox is full, the worker stops reading edges and does not advance `S`. The kernel keeps queueing edges meanwhile, and if its queue overflows, the seqno gap triggers a resync.
-  - If no send succeeds for 5 s, the worker assumes the hub is dead or stuck. It exits and releases its GPIO line.
+  - If the hub closes its end (`EPIPE` on a send, or a hang-up reported by `poll`), the worker exits at once. If the hub is alive but no send succeeds for 5 s, the worker assumes it is stuck. Either way it exits and releases its GPIO line.
+  - Exit status: 0 orderly (`BYE` sent), 1 sensor error (fatal `ERROR` sent), 2 usage or setup error (for example, fd 3 is not a SEQPACKET socket), 3 hub gone or stuck.
 
 #### Hub ordering rules
 

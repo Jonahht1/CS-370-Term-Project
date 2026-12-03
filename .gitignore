@@ -13,3 +13,12 @@ src/classifier/test_classifier-asan
 # Hub ordering test binaries
 src/hub/test_order
 src/hub/test_order-asan
+
+# Sensor worker binaries
+src/sensord/sensord
+src/sensord/sensord-asan
+src/sensord/sensord-sim
+src/sensord/sensord-sim-asan
+src/sensord/sensord-recv
+src/sensord/test_sensord
+src/sensord/test_sensord-asan
