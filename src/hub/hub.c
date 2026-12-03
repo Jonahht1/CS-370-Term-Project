@@ -1,0 +1,493 @@
+/*
+ * hub.c - the central process (Mechanism E): starts one sensor worker per
+ * sensor, receives their messages, puts readings in time order through
+ * order.c (which runs the classifier), and is the only log writer.
+ *
+ *   hub [-w worker] [-l logfile] [-P ms]
+ *
+ *   -w  worker program (default ../sensord/sensord)
+ *   -l  log file, appended (default hub.log); mode 0600 since it shows
+ *       when people are home
+ *   -P  worker progress interval in ms, passed to each worker
+ *
+ * Each worker gets its own socketpair(AF_UNIX, SOCK_SEQPACKET); every
+ * descriptor the hub opens is close-on-exec, and the worker's end is
+ * moved to fd 3 just before exec, so no worker holds another worker's
+ * connection or the log. Messages, socket EOF, and exit statuses all go
+ * to the ordering module; its output records are what the log shows.
+ *
+ * FIRST MILESTONE LIMITS: a failed worker is stopped (if the ordering
+ * module asks) and its sensor is logged as unavailable, but it is NOT
+ * restarted yet, and there is no hourly heartbeat or resource report yet.
+ * Both are the next milestone.
+ *
+ * SIGINT/SIGTERM: SIGTERM to every worker, collect their BYE and exit
+ * (SIGKILL after 3 s), then a final ordering step with every worker down,
+ * and a "hub stop" line. Exit status 0 after an orderly stop, 1 if the
+ * log could not be written.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include "order.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define LOOP_MS 100              /* max poll wait: reaping, timeouts */
+#define SHUTDOWN_NS 3000000000ull /* SIGKILL workers still up after this */
+#define LOG_LINE 512
+
+static const char *const names[CLS_NUM_SENSORS] = {
+	"beam_lo", "beam_hi", "door"
+};
+
+struct slot {
+	pid_t pid;      /* 0 once reaped (or never started) */
+	int sock;       /* hub end, -1 once closed */
+	uint32_t gen;
+	int failed;     /* ordering module declared this worker failed */
+	int kill;       /* ... and asked for SIGKILL */
+};
+
+static struct slot slots[CLS_NUM_SENSORS];
+static struct ord o;
+static volatile sig_atomic_t stop_requested;
+static int log_fd = -1;
+static int log_dirty, log_broken;
+static const char *log_path = "hub.log";
+
+static void on_signal(int signo)
+{
+	(void)signo;
+	stop_requested = 1;
+}
+
+static uint64_t mono_now(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+#define SEC(ns) (unsigned long long)((ns) / 1000000000ull), \
+		(unsigned long long)((ns) % 1000000000ull)
+
+/* One log line: wall time, hub monotonic time, then the text. */
+static void logf_(const char *fmt, ...)
+{
+	char line[LOG_LINE], secs[32];
+	struct timespec ts;
+	struct tm tm;
+	va_list ap;
+	int n;
+
+	clock_gettime(CLOCK_REALTIME, &ts);
+	localtime_r(&ts.tv_sec, &tm);
+	strftime(secs, sizeof(secs), "%Y-%m-%d %H:%M:%S", &tm);
+	n = snprintf(line, sizeof(line), "%s.%03ld [mono %llu.%09llu] ", secs,
+		     ts.tv_nsec / 1000000L, SEC(mono_now()));
+	va_start(ap, fmt);
+	n += vsnprintf(line + n, sizeof(line) - (size_t)n - 1, fmt, ap);
+	va_end(ap);
+	if (n > LOG_LINE - 2)
+		n = LOG_LINE - 2;
+	line[n++] = '\n';
+	if (log_broken)
+		return;
+	for (const char *p = line; n > 0;) {
+		ssize_t w = write(log_fd, p, (size_t)n);
+
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w < 0) {
+			fprintf(stderr, "hub: write %s: %s\n", log_path,
+				strerror(errno));
+			log_broken = 1;
+			stop_requested = 1;
+			return;
+		}
+		p += w;
+		n -= (int)w;
+	}
+	log_dirty = 1;
+}
+
+static void sync_log(void)
+{
+	if (log_dirty && !log_broken && fsync(log_fd) < 0) {
+		fprintf(stderr, "hub: fsync %s: %s\n", log_path,
+			strerror(errno));
+		log_broken = 1;
+		stop_requested = 1;
+	}
+	log_dirty = 0;
+}
+
+static const char *state_word(enum cls_sensor s, unsigned st)
+{
+	switch (st) {
+	case CLS_INACTIVE: return s == CLS_DOOR ? "closed" : "clear";
+	case CLS_ACTIVE:   return s == CLS_DOOR ? "open" : "blocked";
+	case CLS_UNKNOWN:  return "unknown";
+	}
+	return "?";
+}
+
+static const char *kind_word(unsigned kind)
+{
+	switch (kind) {
+	case DM_INITIAL: return "initial";
+	case DM_EDGE:    return "edge";
+	case DM_RESYNC:  return "resync";
+	}
+	return "?";
+}
+
+/* ---- ordering module output -> log and actions ---- */
+
+static void on_order(void *ctx, const struct ord_out *r)
+{
+	const char *n = names[r->sensor < CLS_NUM_SENSORS ? r->sensor : 0];
+
+	(void)ctx;
+	switch (r->type) {
+	case ORD_OUT_APPLIED:
+		/* Worker readings were logged on arrival; log only what the
+		 * hub itself fed (a sensor becoming unavailable). */
+		if (r->u.applied.origin == ORD_ORIGIN_HUB)
+			logf_("unavailable %s gen=%u: classifier sees it as "
+			      "unknown from t=%llu.%09llu", n, r->gen,
+			      SEC(r->u.applied.t_ns));
+		break;
+	case ORD_OUT_EPISODE: {
+		const struct cls_episode *e = &r->u.episode.ep;
+
+		logf_("episode #%llu %s door=%s start=%llu.%09llu "
+		      "end=%llu.%09llu lo=%llums hi=%llums both=%llums%s%s "
+		      "decided=%llu.%09llu",
+		      (unsigned long long)r->u.episode.id,
+		      cls_class_name(e->cls), cls_door_name(e->door),
+		      SEC(e->start_ns), SEC(e->end_ns),
+		      (unsigned long long)(e->lo_ns / 1000000ull),
+		      (unsigned long long)(e->hi_ns / 1000000ull),
+		      (unsigned long long)(e->both_ns / 1000000ull),
+		      e->flags & CLS_FLAG_DEGRADED ? " DEGRADED" : "",
+		      e->flags & CLS_FLAG_TIMED_OUT ? " TIMED-OUT" : "",
+		      SEC(r->u.episode.decision_ns));
+		break;
+	}
+	case ORD_OUT_TIMING_FAULT:
+		logf_("timing-fault %s gen=%u seq=%u t=%llu.%09llu "
+		      "promise=%llu.%09llu classifier=%llu.%09llu "
+		      "affects_results=%s", n, r->gen, r->u.fault.seq,
+		      SEC(r->u.fault.t_event_ns), SEC(r->u.fault.promise_ns),
+		      SEC(r->u.fault.cls_ns),
+		      r->u.fault.affects_results ? "yes" : "no");
+		break;
+	case ORD_OUT_INVALIDATE:
+		logf_("invalidate episodes decided at or after "
+		      "%llu.%09llu, up to #%llu (classifier at %llu.%09llu)",
+		      SEC(r->u.invalidate.from_ns),
+		      (unsigned long long)r->u.invalidate.through_id,
+		      SEC(r->u.invalidate.cls_ns));
+		break;
+	case ORD_OUT_DISCARDED:
+		logf_("discarded %s gen=%u seq=%u t=%llu.%09llu reason=%s", n,
+		      r->gen, r->u.discarded.seq,
+		      SEC(r->u.discarded.t_event_ns),
+		      ord_reason_name(r->u.discarded.reason));
+		break;
+	case ORD_OUT_WORKER_ERROR:
+		logf_("worker-error %s gen=%u code=%u%s", n, r->gen,
+		      r->u.error.code, r->u.error.fatal ? " fatal" : "");
+		break;
+	case ORD_OUT_WORKER_FAILED:
+		logf_("worker-%s %s gen=%u reason=%s unknown_from=%llu.%09llu "
+		      "kill=%s (restart not implemented yet)",
+		      r->u.failed.reason == ORD_R_BYE ? "stopped" : "failed",
+		      n, r->gen, ord_reason_name(r->u.failed.reason),
+		      SEC(r->u.failed.unknown_ns),
+		      r->u.failed.kill ? "yes" : "no");
+		if (r->sensor < CLS_NUM_SENSORS &&
+		    r->gen == slots[r->sensor].gen) {
+			slots[r->sensor].failed = 1;
+			slots[r->sensor].kill |= r->u.failed.kill;
+		}
+		break;
+	}
+}
+
+/* Carry out what the ordering module asked for. */
+static void act_on_failures(void)
+{
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		struct slot *sl = &slots[s];
+
+		if (!sl->failed)
+			continue;
+		if (sl->kill && sl->pid > 0) {
+			kill(sl->pid, SIGKILL);
+			sl->kill = 0;
+		}
+		if (sl->sock >= 0) {
+			close(sl->sock); /* its later messages would be stale */
+			sl->sock = -1;
+		}
+	}
+}
+
+/* ---- workers ---- */
+
+static int start_worker(enum cls_sensor s, const char *worker,
+			const char *p_ms)
+{
+	struct slot *sl = &slots[s];
+	char gen[16];
+	int sv[2];
+	uint64_t t_fork;
+
+	sl->gen++;
+	snprintf(gen, sizeof(gen), "%u", sl->gen);
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) < 0) {
+		logf_("start-failed %s: socketpair: %s", names[s],
+		      strerror(errno));
+		return -1;
+	}
+	t_fork = mono_now();
+	sl->pid = fork();
+	if (sl->pid < 0) {
+		logf_("start-failed %s: fork: %s", names[s], strerror(errno));
+		sl->pid = 0;
+		close(sv[0]);
+		close(sv[1]);
+		return -1;
+	}
+	if (sl->pid == 0) {
+		char *args[] = { (char *)worker, "-P", (char *)p_ms,
+				 (char *)names[s], gen, NULL };
+
+		/* Only fd 3 survives exec; everything else is CLOEXEC. */
+		if (sv[1] == 3 ? fcntl(3, F_SETFD, 0) < 0 : dup2(sv[1], 3) < 0)
+			_exit(127);
+		signal(SIGINT, SIG_DFL);
+		signal(SIGTERM, SIG_DFL);
+		execv(worker, args);
+		_exit(127);
+	}
+	close(sv[1]);
+	sl->sock = sv[0];
+	sl->failed = sl->kill = 0;
+	ord_worker_started(&o, s, sl->gen, t_fork);
+	logf_("worker-started %s gen=%u pid=%d", names[s], sl->gen,
+	      (int)sl->pid);
+	return 0;
+}
+
+/* Log one received reading with its original timestamp. */
+static void log_reading(enum cls_sensor s, const struct dm_msg *m,
+			uint64_t rx)
+{
+	if (m->type != DM_READING || m->sensor != s ||
+	    m->gen != slots[s].gen)
+		return; /* the ordering module reports anything odd */
+	logf_("reading %s gen=%u seq=%u %s %s t=%llu.%09llu "
+	      "rx=%llu.%09llu", names[s], m->gen, m->seq,
+	      kind_word(m->kind), state_word(s, m->state),
+	      SEC(m->t_event_ns), SEC(rx));
+}
+
+/* Read every queued message from one worker. */
+static void drain(enum cls_sensor s)
+{
+	struct slot *sl = &slots[s];
+
+	while (sl->sock >= 0 && !sl->failed) {
+		unsigned char buf[2 * sizeof(struct dm_msg)];
+		struct dm_msg m;
+		ssize_t n = recv(sl->sock, buf, sizeof(buf), MSG_DONTWAIT);
+		uint64_t rx = mono_now();
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return;
+		if (n <= 0) { /* EOF (worker closed or died) or error */
+			close(sl->sock);
+			sl->sock = -1;
+			ord_worker_exited(&o, s, sl->gen);
+			return;
+		}
+		if (n != (ssize_t)sizeof(m)) {
+			/* Not a dm_msg. Hand the ordering module a message
+			 * with an invalid version, so its protocol-error
+			 * policy (drop the worker) applies unchanged. */
+			logf_("malformed %s gen=%u: %zd-byte message", names[s],
+			      sl->gen, n);
+			memset(&m, 0, sizeof(m));
+			m.gen = sl->gen;
+		} else {
+			memcpy(&m, buf, sizeof(m));
+			log_reading(s, &m, rx);
+		}
+		ord_message(&o, s, &m, rx);
+		act_on_failures();
+	}
+}
+
+/* Collect every exited worker. Returns how many are still running. */
+static int reap(void)
+{
+	int running = 0, status;
+	pid_t pid;
+
+	while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+		for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+			if (slots[s].pid != pid)
+				continue;
+			if (WIFEXITED(status))
+				logf_("worker-exit %s gen=%u pid=%d status=%d",
+				      names[s], slots[s].gen, (int)pid,
+				      WEXITSTATUS(status));
+			else
+				logf_("worker-exit %s gen=%u pid=%d signal=%d",
+				      names[s], slots[s].gen, (int)pid,
+				      WTERMSIG(status));
+			slots[s].pid = 0;
+			drain((enum cls_sensor)s); /* anything left, then EOF */
+			ord_worker_exited(&o, s, slots[s].gen);
+			act_on_failures();
+		}
+	}
+	for (int s = 0; s < CLS_NUM_SENSORS; s++)
+		running += slots[s].pid > 0;
+	return running;
+}
+
+/* One pass: wait for messages, drain, apply timeouts, reap. */
+static int step(void)
+{
+	struct pollfd pfd[CLS_NUM_SENSORS];
+	int running;
+
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		pfd[s].fd = slots[s].sock; /* -1 is ignored by poll */
+		pfd[s].events = POLLIN;
+		pfd[s].revents = 0;
+	}
+	if (poll(pfd, CLS_NUM_SENSORS, LOOP_MS) < 0 && errno != EINTR)
+		logf_("poll: %s", strerror(errno));
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		if (pfd[s].revents)
+			drain((enum cls_sensor)s);
+	}
+	running = reap();
+	ord_check(&o, mono_now()); /* after every socket was drained */
+	act_on_failures();
+	sync_log();
+	return running;
+}
+
+static void usage(const char *prog)
+{
+	fprintf(stderr, "usage: %s [-w worker] [-l logfile] [-P ms]\n", prog);
+}
+
+int main(int argc, char **argv)
+{
+	const char *worker = "../sensord/sensord", *p_ms = "200";
+	struct cls_config ccfg;
+	struct ord_config ocfg;
+	struct sigaction sa;
+	uint64_t deadline;
+	int opt;
+
+	while ((opt = getopt(argc, argv, "w:l:P:")) != -1) {
+		switch (opt) {
+		case 'w': worker = optarg; break;
+		case 'l': log_path = optarg; break;
+		case 'P': p_ms = optarg; break;
+		default: usage(argv[0]); return 2;
+		}
+	}
+	if (optind != argc) {
+		usage(argv[0]);
+		return 2;
+	}
+	log_fd = open(log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+		      0600);
+	if (log_fd < 0) {
+		fprintf(stderr, "hub: open %s: %s\n", log_path,
+			strerror(errno));
+		return 1;
+	}
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_signal;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGTERM, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN);
+
+	cls_default_config(&ccfg);
+	ord_default_config(&ocfg);
+	ord_init(&o, &ccfg, &ocfg, on_order, NULL);
+	for (int s = 0; s < CLS_NUM_SENSORS; s++)
+		slots[s].sock = -1;
+
+	logf_("hub start pid=%d worker=%s progress=%sms "
+	      "(classifier thresholds uncalibrated; restarts not implemented "
+	      "yet)", (int)getpid(), worker, p_ms);
+	for (int s = 0; s < CLS_NUM_SENSORS; s++)
+		start_worker((enum cls_sensor)s, worker, p_ms);
+	sync_log();
+
+	while (!stop_requested)
+		step();
+
+	logf_("hub stopping: SIGTERM to workers");
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		if (slots[s].pid > 0)
+			kill(slots[s].pid, SIGTERM);
+	}
+	deadline = mono_now() + SHUTDOWN_NS;
+	while (step() > 0) {
+		if (mono_now() >= deadline) {
+			for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+				if (slots[s].pid > 0) {
+					logf_("worker %s did not stop; SIGKILL",
+					      names[s]);
+					kill(slots[s].pid, SIGKILL);
+				}
+			}
+			deadline = UINT64_MAX;
+		}
+	}
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		if (slots[s].sock >= 0)
+			close(slots[s].sock);
+		slots[s].sock = -1;
+	}
+	ord_check(&o, mono_now()); /* every worker down: finish in order */
+	logf_("hub stop: episodes=%llu readings_applied=%llu "
+	      "timing_faults=%llu invalidations=%llu discarded=%llu "
+	      "worker_stops_and_failures=%llu",
+	      (unsigned long long)o.n.episodes,
+	      (unsigned long long)o.n.applied,
+	      (unsigned long long)o.n.timing_faults,
+	      (unsigned long long)o.n.invalidations,
+	      (unsigned long long)o.n.discarded,
+	      (unsigned long long)o.n.failures);
+	sync_log();
+	close(log_fd);
+	return log_broken ? 1 : 0;
+}

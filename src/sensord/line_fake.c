@@ -3,7 +3,9 @@
  *
  * Linked into `sensord-sim`, never into `sensord`. It touches no GPIO.
  * The test harness drives it:
- *   fd 4 (or $SENSORD_FAKE_FD)  read end of a pipe. The harness writes
+ *   fd 4 (or $SENSORD_FAKE_FD), or the FIFO $SENSORD_FAKE_DIR/<sensor>.fifo
+ *       when that is set (so a test can feed workers the hub starts):
+ *       read end of a pipe. The harness writes
  *       struct fake_event records (sensord_fake.h). A record with seqno 0
  *       gets the next sequence number; any other seqno is used as given,
  *       so the harness can simulate lost events. Pipe EOF or error is a
@@ -23,6 +25,7 @@
 #include "sensord_fake.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,7 +65,6 @@ struct line *line_open(const struct sensor_def *s, const char *consumer,
 	struct line *l;
 	int flags;
 
-	(void)s;
 	(void)consumer;
 	*code = DM_ERR_GPIO_REQUEST;
 	if (fail && strcmp(fail, "open") == 0)
@@ -70,7 +72,15 @@ struct line *line_open(const struct sensor_def *s, const char *consumer,
 	l = calloc(1, sizeof(*l));
 	if (!l)
 		return NULL;
-	l->fd = env_int("SENSORD_FAKE_FD", 4);
+	if (getenv("SENSORD_FAKE_DIR")) {
+		char path[256];
+
+		snprintf(path, sizeof(path), "%s/%s.fifo",
+			 getenv("SENSORD_FAKE_DIR"), s->name);
+		l->fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	} else {
+		l->fd = env_int("SENSORD_FAKE_FD", 4);
+	}
 	l->level = env_int("SENSORD_FAKE_LEVEL", 1) != 0;
 	l->disturb = env_int("SENSORD_FAKE_DISTURB", 0);
 	l->next_seqno = 1;
@@ -137,5 +147,7 @@ int line_read_events(struct line *l, struct line_event *ev, int max)
 
 void line_close(struct line *l)
 {
+	if (l && getenv("SENSORD_FAKE_DIR"))
+		close(l->fd);
 	free(l);
 }

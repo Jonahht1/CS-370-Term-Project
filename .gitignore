@@ -22,3 +22,9 @@ src/sensord/sensord-sim-asan
 src/sensord/sensord-recv
 src/sensord/test_sensord
 src/sensord/test_sensord-asan
+
+# Hub binaries and default log
+src/hub/hub
+src/hub/hub-asan
+src/hub/test_hub
+hub.log
