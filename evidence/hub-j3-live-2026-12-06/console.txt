@@ -1,0 +1,44 @@
+== 1. missing worker program (-w ./no-such-worker), 3 s
+exit=0
+-- stderr:
+hub: cannot run worker program ./no-such-worker: No such file or directory (build it: make -C src/sensord sensord; or pass -w); retrying with backoff, see /root/j3-live/missing.log
+-- log:
+2026-12-06 23:52:26.206 [mono 23091.291593383] worker-exec-failed beam_lo gen=1: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.206 [mono 23091.291798957] worker-exec-failed beam_hi gen=1: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.206 [mono 23091.291981531] worker-exec-failed door gen=1: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.215 [mono 23091.300098605] worker-exit beam_lo gen=1 pid=6147 status=127
+== 2. GPIO22 held busy by gpiomon, 4 s
+exit=0
+2026-12-06 23:52:29.825 [mono 23094.910642510] worker-error beam_hi gen=1 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+2026-12-06 23:52:30.439 [mono 23095.524135491] worker-error beam_hi gen=2 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+2026-12-06 23:52:31.540 [mono 23096.625772324] worker-error beam_hi gen=3 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+== 3. bad -P values
+hub: -P must be 1-1500 ms (at most half the 3000 ms stall timeout)
+-P '0' exit=2
+hub: -P must be 1-1500 ms (at most half the 3000 ms stall timeout)
+-P '1501' exit=2
+hub: -P must be 1-1500 ms (at most half the 3000 ms stall timeout)
+-P 'abc' exit=2
+hub: -P must be 1-1500 ms (at most half the 3000 ms stall timeout)
+-P '' exit=2
+no log created
+== 4. rotation with real workers: -S 2 -R 1, 12 s
+exit=0
+-rw------- 1 root root  284 Dec  6 23:52 /root/j3-live/rot.log
+-rw------- 1 root root 1976 Dec  6 23:52 /root/j3-live/rot.log.1
+-rw------- 1 root root 1969 Dec  6 23:52 /root/j3-live/rot.log.2
+-rw------- 1 root root 1882 Dec  6 23:52 /root/j3-live/rot.log.3
+-rw------- 1 root root 1970 Dec  6 23:52 /root/j3-live/rot.log.4
+-rw------- 1 root root 1797 Dec  6 23:52 /root/j3-live/rot.log.5
+-rw------- 1 root root 1971 Dec  6 23:52 /root/j3-live/rot.log.6
+2026-12-06 23:52:33.841 [mono 23098.926160934] hub start pid=6178 worker=../sensord/sensord progress=200ms health=1s log_limit=2KiB (classif2026-12-06 23:52:35.862 [mono 23100.947609118] log-continued from /root/j3-live/rot.log.1 (rotated at 2048 bytes)
+2026-12-06 23:52:38.962 [mono 23104.047857060] log-continued from /root/j3-live/rot.log.2 (rotated at 2048 bytes)
+2026-12-06 23:52:41.068 [mono 23106.153968874] log-continued from /root/j3-live/rot.log.3 (rotated at 2048 bytes)
+2026-12-06 23:52:43.173 [mono 23108.258546484] log-continued from /root/j3-live/rot.log.4 (rotated at 2048 bytes)
+2026-12-06 23:52:45.849 [mono 23110.934782852] log-continued from /root/j3-live/rot.log.5 (rotated at 2048 bytes)
+2026-12-06 23:52:45.962 [mono 23111.047709778] log-continued from /root/j3-live/rot.log.6 (rotated at 2048 bytes)
+lines=72 unique=72
+backwards=0
+health hub=12 sensor=36
+2026-12-06 23:52:45.962 [mono 23111.047731186] hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3 restarts=0
+nothing left running

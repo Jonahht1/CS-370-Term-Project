@@ -1,0 +1,2 @@
+2026-12-06 23:52:45.962 [mono 23111.047709778] log-continued from /root/j3-live/rot.log.6 (rotated at 2048 bytes)
+2026-12-06 23:52:45.962 [mono 23111.047731186] hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3 restarts=0
