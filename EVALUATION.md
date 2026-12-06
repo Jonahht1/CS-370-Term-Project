@@ -32,3 +32,29 @@ Edge events used less CPU and noticed changes in under 0.04 ms. Polling took abo
 - The CPU test's raw files do not record its exact command or load; the load above was confirmed by Cole, who ran it.
 
 Details: [C3 summary](evidence/c3-mechanism-b-20261206.md). Raw evidence: [CPU runs](evidence/c3-cpu-20261206-141517/), [latency runs](evidence/c3-latency-20261206-155247-measure/).
+
+## C4: Door switch debounce
+
+### Methods
+
+We recorded the installed door switch in two separate live runs: raw (no debounce) and with the normal 50 ms kernel debounce. In each, we opened and closed the door five times, wiggled it near the switch point, then held it open.
+
+### Results
+
+| | Raw | Filtered (50 ms) |
+|---|---|---|
+| Transitions, five normal cycles | 20 | 10 |
+| Transitions, wiggle and final open | 77 | 45 |
+| States shorter than 50 ms, wiggle | 38 | 0 |
+
+With the filter on, all five cycles registered as exactly ten transitions, and the last logged state was open, with no change for 12.4 s. In the raw run, every closing (24 of 24) flickered: closed for about 0.02 ms, open for about 0.01 ms, then closed. The filtered run had no state shorter than 80 ms.
+
+**Polling-mode replay, not a live result:** running the raw trace through polling mode's software debounce rules reported every opening and closing once, 50 to 60 ms after its first raw edge. The product uses kernel debounce instead.
+
+### Limitations
+
+- The runs used different movements, so they do not show the kernel filter's delay or that it suppressed a particular flicker. That needs raw and filtered records of the same movement.
+- Flicker lengths come from Linux timestamps and may be limited by interrupt handling time.
+- The raw run has one unexplained repeated closing during the pause.
+
+Details and raw evidence: [C4 note](evidence/c4-door-debounce-20261206.md).
