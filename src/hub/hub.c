@@ -3,12 +3,13 @@
  * sensor, receives their messages, puts readings in time order through
  * order.c (which runs the classifier), and is the only log writer.
  *
- *   hub [-w worker] [-l logfile] [-P ms]
+ *   hub [-w worker] [-l logfile] [-P ms] [-R secs]
  *
  *   -w  worker program (default ../sensord/sensord)
  *   -l  log file, appended (default hub.log); mode 0600 since it shows
  *       when people are home
  *   -P  worker progress interval in ms, passed to each worker
+ *   -R  health report interval in seconds, 1-3600 (default 900)
  *
  * Each worker gets its own socketpair(AF_UNIX, SOCK_SEQPACKET); every
  * descriptor the hub opens is close-on-exec, and the worker's end is
@@ -22,8 +23,17 @@
  * replacement with the next gen is started after a backoff: 0.5 s,
  * doubling to 30 s for workers that keep failing, back to 0.5 s once a
  * worker ran 60 s. The hub never sleeps for this; supervise() checks
- * once per loop pass. No restarts once a stop was requested. There is no
- * hourly heartbeat or resource report yet (roadmap J2).
+ * once per loop pass. No restarts once a stop was requested.
+ *
+ * HEALTH (roadmap J2): every -R seconds (first one FIRST_REPORT_NS after
+ * start, and once more when stopping) the hub logs one "health hub" line
+ * (uptime, its RSS and CPU time, workers up, restarts, episodes per label,
+ * and the ordering counters) and one "health <sensor>" line per sensor
+ * (up or down, gen, pid, restart count, time since its last PROGRESS, its
+ * RSS and CPU time, readings received, and the worker's edge, lost-edge
+ * and resync counts summed over every gen). RSS and CPU come from
+ * /proc/<pid>/status and /proc/<pid>/stat; a worker that is exiting shows
+ * "?" instead.
  *
  * SIGINT/SIGTERM: SIGTERM to every worker, collect their BYE and exit
  * (SIGKILL after 3 s), then a final ordering step with every worker down,
@@ -53,6 +63,9 @@
 #define BACKOFF_MIN_NS 500000000ull    /* first restart delay */
 #define BACKOFF_MAX_NS 30000000000ull  /* cap for repeated failures */
 #define BACKOFF_RESET_NS 60000000000ull /* ran this long: back to min */
+#define FIRST_REPORT_NS 5000000000ull  /* first health report after start */
+#define REPORT_DEFAULT_S 900u          /* 15 min: well inside "hourly" */
+#define REPORT_MAX_S 3600u
 #define LOG_LINE 512
 
 static const char *const names[CLS_NUM_SENSORS] = {
@@ -71,10 +84,17 @@ struct slot {
 	uint64_t backoff_ns; /* delay used for the last restart (0: none) */
 	uint64_t restart_at; /* next restart due (0: not scheduled yet) */
 	unsigned restarts;   /* replacements started so far */
+	/* health report (J2) */
+	uint64_t progress_rx;    /* when the current gen's last PROGRESS came */
+	uint64_t readings_rx;    /* readings logged for this sensor, all gens */
+	struct dm_msg progress;  /* current gen's latest PROGRESS counters */
+	uint64_t edges_base, lost_base, resyncs_base; /* earlier gens' totals */
 };
 
 static struct slot slots[CLS_NUM_SENSORS];
 static struct ord o;
+static uint64_t t_start;                     /* hub start, for uptime */
+static uint64_t ep_by_class[CLS_UNCERTAIN + 1], ep_degraded;
 static volatile sig_atomic_t stop_requested;
 static int log_fd = -1;
 static int log_dirty, log_broken;
@@ -187,6 +207,10 @@ static void on_order(void *ctx, const struct ord_out *r)
 	case ORD_OUT_EPISODE: {
 		const struct cls_episode *e = &r->u.episode.ep;
 
+		if ((unsigned)e->cls <= CLS_UNCERTAIN)
+			ep_by_class[e->cls]++;
+		if (e->flags & CLS_FLAG_DEGRADED)
+			ep_degraded++;
 		logf_("episode #%llu %s door=%s start=%llu.%09llu "
 		      "end=%llu.%09llu lo=%llums hi=%llums both=%llums%s%s "
 		      "decided=%llu.%09llu",
@@ -287,6 +311,12 @@ static int start_worker(enum cls_sensor s, const char *worker,
 	sl->gen++;
 	sl->restart_at = 0;
 	sl->reap_killed = 0;
+	/* keep the old gen's worker counters in the totals; start fresh */
+	sl->edges_base += sl->progress.edges;
+	sl->lost_base += sl->progress.lost;
+	sl->resyncs_base += sl->progress.resyncs;
+	memset(&sl->progress, 0, sizeof(sl->progress));
+	sl->progress_rx = 0;
 	snprintf(gen, sizeof(gen), "%u", sl->gen);
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) < 0) {
 		logf_("start-failed %s gen=%u: socketpair: %s", names[s],
@@ -391,6 +421,108 @@ static void supervise(const char *worker, const char *p_ms)
 	}
 }
 
+/* ---- health reports (roadmap J2) ---- */
+
+/*
+ * RSS and CPU time of one process, as text for the log ("?" if it cannot
+ * be read). A worker may exit, or be a zombie not yet reaped, while this
+ * runs: then the files are gone or have no VmRSS line, and we print "?".
+ */
+static void proc_usage(pid_t pid, char *rss, size_t rss_sz, char *cpu,
+		       size_t cpu_sz)
+{
+	char path[64], buf[1024];
+	unsigned long kb, ut, st;
+	const char *p;
+	FILE *f;
+
+	snprintf(rss, rss_sz, "?");
+	snprintf(cpu, cpu_sz, "?");
+	snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
+	if ((f = fopen(path, "re"))) {
+		while (fgets(buf, sizeof(buf), f)) {
+			if (sscanf(buf, "VmRSS: %lu kB", &kb) == 1) {
+				snprintf(rss, rss_sz, "%lu", kb);
+				break;
+			}
+		}
+		fclose(f);
+	}
+	/* stat: "pid (comm) state ppid ...": comm may hold spaces or ')',
+	 * so start after the LAST ')'. utime and stime are fields 14, 15. */
+	snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+	if ((f = fopen(path, "re"))) {
+		if (fgets(buf, sizeof(buf), f) && (p = strrchr(buf, ')')) &&
+		    sscanf(p + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u"
+			   " %lu %lu", &ut, &st) == 2) {
+			long hz = sysconf(_SC_CLK_TCK);
+
+			if (hz > 0)
+				snprintf(cpu, cpu_sz, "%lu",
+					 (ut + st) * 1000ul / (unsigned long)hz);
+		}
+		fclose(f);
+	}
+}
+
+static void health_report(void)
+{
+	uint64_t now = mono_now();
+	char rss[24], cpu[24];
+	unsigned up = 0, restarts = 0;
+
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		up += slots[s].pid > 0 && !slots[s].failed;
+		restarts += slots[s].restarts;
+	}
+	proc_usage(getpid(), rss, sizeof(rss), cpu, sizeof(cpu));
+	logf_("health hub uptime=%llus rss=%skB cpu=%sms workers_up=%u/%d "
+	      "restarts_total=%u episodes=%llu human=%llu pet=%llu brief=%llu "
+	      "uncertain=%llu degraded=%llu applied=%llu timing_faults=%llu "
+	      "invalidations=%llu discarded=%llu failures=%llu overflows=%llu",
+	      (unsigned long long)((now - t_start) / 1000000000ull), rss, cpu,
+	      up, CLS_NUM_SENSORS, restarts,
+	      (unsigned long long)o.n.episodes,
+	      (unsigned long long)ep_by_class[CLS_HUMAN_SIZED],
+	      (unsigned long long)ep_by_class[CLS_PET_SIZED],
+	      (unsigned long long)ep_by_class[CLS_BRIEF],
+	      (unsigned long long)ep_by_class[CLS_UNCERTAIN],
+	      (unsigned long long)ep_degraded,
+	      (unsigned long long)o.n.applied,
+	      (unsigned long long)o.n.timing_faults,
+	      (unsigned long long)o.n.invalidations,
+	      (unsigned long long)o.n.discarded,
+	      (unsigned long long)o.n.failures,
+	      (unsigned long long)o.n.overflows);
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		const struct slot *sl = &slots[s];
+		char age[32];
+
+		if (sl->pid > 0) {
+			proc_usage(sl->pid, rss, sizeof(rss), cpu, sizeof(cpu));
+		} else { /* no process: nothing to measure */
+			snprintf(rss, sizeof(rss), "-");
+			snprintf(cpu, sizeof(cpu), "-");
+		}
+		if (sl->progress_rx)
+			snprintf(age, sizeof(age), "%llums",
+				 (unsigned long long)((now - sl->progress_rx) /
+						      1000000ull));
+		else
+			snprintf(age, sizeof(age), "none");
+		logf_("health %s %s gen=%u pid=%d restart_count=%u "
+		      "progress_age=%s rss=%skB cpu=%sms readings=%llu "
+		      "edges=%llu lost=%llu resyncs=%llu", names[s],
+		      sl->pid > 0 && !sl->failed ? "up" : "down", sl->gen,
+		      (int)sl->pid, sl->restarts, age, rss, cpu,
+		      (unsigned long long)sl->readings_rx,
+		      (unsigned long long)(sl->edges_base + sl->progress.edges),
+		      (unsigned long long)(sl->lost_base + sl->progress.lost),
+		      (unsigned long long)(sl->resyncs_base +
+					   sl->progress.resyncs));
+	}
+}
+
 /* Log one received reading with its original timestamp. */
 static void log_reading(enum cls_sensor s, const struct dm_msg *m,
 			uint64_t rx)
@@ -398,6 +530,7 @@ static void log_reading(enum cls_sensor s, const struct dm_msg *m,
 	if (m->type != DM_READING || m->sensor != s ||
 	    m->gen != slots[s].gen)
 		return; /* the ordering module reports anything odd */
+	slots[s].readings_rx++;
 	logf_("reading %s gen=%u seq=%u %s %s t=%llu.%09llu "
 	      "rx=%llu.%09llu", names[s], m->gen, m->seq,
 	      kind_word(m->kind), state_word(s, m->state),
@@ -436,6 +569,11 @@ static void drain(enum cls_sensor s)
 		} else {
 			memcpy(&m, buf, sizeof(m));
 			log_reading(s, &m, rx);
+			if (m.type == DM_PROGRESS && m.sensor == s &&
+			    m.gen == sl->gen) {
+				sl->progress = m; /* counters only, for J2 */
+				sl->progress_rx = rx;
+			}
 		}
 		ord_message(&o, s, &m, rx);
 		act_on_failures();
@@ -497,23 +635,40 @@ static int step(void)
 
 static void usage(const char *prog)
 {
-	fprintf(stderr, "usage: %s [-w worker] [-l logfile] [-P ms]\n", prog);
+	fprintf(stderr, "usage: %s [-w worker] [-l logfile] [-P ms] "
+		"[-R secs]\n", prog);
 }
 
 int main(int argc, char **argv)
 {
 	const char *worker = "../sensord/sensord", *p_ms = "200";
+	unsigned report_s = REPORT_DEFAULT_S;
 	struct cls_config ccfg;
 	struct ord_config ocfg;
 	struct sigaction sa;
-	uint64_t deadline;
+	uint64_t deadline, next_report;
+	char *end;
 	int opt;
 
-	while ((opt = getopt(argc, argv, "w:l:P:")) != -1) {
+	while ((opt = getopt(argc, argv, "w:l:P:R:")) != -1) {
 		switch (opt) {
 		case 'w': worker = optarg; break;
 		case 'l': log_path = optarg; break;
 		case 'P': p_ms = optarg; break;
+		case 'R': {
+			unsigned long v;
+
+			errno = 0;
+			v = strtoul(optarg, &end, 10);
+			if (errno || end == optarg || *end || v < 1 ||
+			    v > REPORT_MAX_S) {
+				fprintf(stderr, "hub: -R must be 1-%u seconds\n",
+					REPORT_MAX_S);
+				return 2;
+			}
+			report_s = (unsigned)v;
+			break;
+		}
 		default: usage(argv[0]); return 2;
 		}
 	}
@@ -541,20 +696,31 @@ int main(int argc, char **argv)
 	for (int s = 0; s < CLS_NUM_SENSORS; s++)
 		slots[s].sock = -1;
 
-	logf_("hub start pid=%d worker=%s progress=%sms "
+	t_start = mono_now();
+	logf_("hub start pid=%d worker=%s progress=%sms health=%us "
 	      "(classifier thresholds uncalibrated)", (int)getpid(), worker,
-	      p_ms);
+	      p_ms, report_s);
 	for (int s = 0; s < CLS_NUM_SENSORS; s++)
 		start_worker((enum cls_sensor)s, worker, p_ms);
 	sync_log();
+	/* first report soon, so even a short run shows one */
+	next_report = t_start + (report_s * 1000000000ull < FIRST_REPORT_NS ?
+				 report_s * 1000000000ull : FIRST_REPORT_NS);
 
 	while (!stop_requested) {
 		step();
 		if (!stop_requested)
 			supervise(worker, p_ms);
+		if (!stop_requested && mono_now() >= next_report) {
+			health_report();
+			/* from now, not from the due time: no burst of
+			 * reports after a long stall */
+			next_report = mono_now() + report_s * 1000000000ull;
+		}
 		sync_log();
 	}
 
+	health_report(); /* state just before shutdown, workers still up */
 	logf_("hub stopping: SIGTERM to workers");
 	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
 		if (slots[s].pid > 0)
