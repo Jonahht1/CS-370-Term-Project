@@ -1,5 +1,23 @@
 # Evaluation
 
+## C2: Doorway classification accuracy
+
+We ran 30 scored live trials at the mounted doorway: 15 human passes, then 15 pet-sized passes using a hand as a stand-in for a pet. A six-trial pilot came first and is not scored. **We kept the existing classifier thresholds after the pilot** (1000 ms quiet window, 30 ms minimum block, 30 s maximum episode).
+
+| Expected | Predicted human-sized | Predicted pet-sized | Predicted brief | Predicted uncertain | Correct |
+|---|---|---|---|---|---|
+| Human-sized (15) | 14 | 0 | 0 | 1 | 14/15 |
+| Pet-sized (15) | 0 | 13 | 2 | 0 | 13/15 |
+
+**Overall: 27 of 30 correct (90%)**, meeting our goal of at least 90%. No human was labeled pet-sized, or the reverse. All three misses fell short of the 30 ms minimum:
+
+- **Human labeled uncertain (episode #9):** both beams were blocked, but together for only 20 ms.
+- **Pet-sized labeled brief (episodes #20 and #22):** the hand blocked the lower beam for only 15 ms and 17 ms.
+
+This is a small test with hand passes instead of a real pet, so accuracy with real pets is not measured.
+
+Evidence: [C2 note](evidence/c2-doorway-20261206.md), [scored log](evidence/c2-scored-20261206-135513.log).
+
 ## C3: Interrupt-driven input vs. polling (Mechanism B)
 
 ### Methods
