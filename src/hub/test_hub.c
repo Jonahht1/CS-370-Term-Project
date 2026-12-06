@@ -95,12 +95,13 @@ static int wait_for(const char *text, int n, int timeout_ms)
 	return 0;
 }
 
-static pid_t worker_pid(const char *sensor)
+static pid_t worker_pid(const char *sensor, int gen)
 {
 	char key[64];
 	const char *p;
 
-	snprintf(key, sizeof(key), "worker-started %s gen=1 pid=", sensor);
+	snprintf(key, sizeof(key), "worker-started %s gen=%d pid=", sensor,
+		 gen);
 	p = strstr(read_log(), key);
 	return p ? (pid_t)atoi(p + strlen(key)) : 0;
 }
@@ -179,7 +180,7 @@ static void test_flow_classification_shutdown(void)
 	start_hub(sim_bin);
 	CHECK(wait_for(" initial ", 3, 3000));
 	for (int s = 0; s < 3; s++)
-		pids[s] = worker_pid(names[s]);
+		pids[s] = worker_pid(names[s], 1);
 	t1 = now_ns();
 	inject(0, t1, 0);              /* beam_lo blocked */
 	inject(1, now_ns(), 0);        /* beam_hi blocked */
@@ -203,32 +204,85 @@ static void test_flow_classification_shutdown(void)
 }
 
 /*
- * beam_hi's worker is killed. The hub logs the exit and the sensor as
- * unavailable, keeps running, and keeps classifying with the others:
- * the next episode is uncertain (degraded) because beam_hi is unknown.
+ * beam_hi's worker is killed (kill -9). The hub logs the exit and the
+ * sensor as unavailable and keeps classifying with the others: a pass in
+ * the gap is uncertain (degraded) because beam_hi is unknown. After the
+ * 0.5 s backoff a gen 2 worker with a new pid replaces it and reports an
+ * INITIAL reading; a both-beam pass after that is human-sized and not
+ * degraded. beam_lo and door keep their gen 1 workers throughout.
  */
 static void test_worker_exit_others_continue(void)
 {
-	pid_t hi;
+	pid_t lo, hi, door, hi2;
 
 	start_hub(sim_bin);
 	CHECK(wait_for(" initial ", 3, 3000));
-	hi = worker_pid("beam_hi");
+	lo = worker_pid("beam_lo", 1);
+	hi = worker_pid("beam_hi", 1);
+	door = worker_pid("door", 1);
 	CHECK(hi > 0 && kill(hi, SIGKILL) == 0);
 	CHECK(wait_for("worker-failed beam_hi gen=1 reason=exited", 1, 2000));
-	CHECK(wait_for("worker-exit beam_hi gen=1", 1, 2000));
-	CHECK(count(" signal=9") == 1);
 	CHECK(wait_for("unavailable beam_hi gen=1", 1, 2000));
 
+	/* in the gap: lower beam only, while beam_hi is unknown */
 	inject(0, now_ns(), 0);
 	msleep(100);
 	inject(0, now_ns(), 1);
+
+	CHECK(wait_for("worker-exit beam_hi gen=1", 1, 2000));
+	CHECK(count(" signal=9") == 1);
+	CHECK(wait_for("restart-scheduled beam_hi after gen=1 backoff=500ms",
+		       1, 2000));
+	CHECK(wait_for("restarted beam_hi gen=1->2 ", 1, 3000));
+	hi2 = worker_pid("beam_hi", 2);
+	CHECK(hi2 > 0 && hi2 != hi);
+	CHECK(wait_for("reading beam_hi gen=2 ", 1, 3000));
+	CHECK(count(" initial ") == 4); /* 3 at startup + the replacement */
 	CHECK(wait_for("episode #1 uncertain", 1, 4000));
 	CHECK(count(" DEGRADED ") == 1);
+
+	/* after recovery: both beams together */
+	inject(0, now_ns(), 0);
+	inject(1, now_ns(), 0);
+	msleep(150);
+	inject(0, now_ns(), 1);
+	inject(1, now_ns(), 1);
+	CHECK(wait_for("episode #2 human-sized door=open", 1, 4000));
+	CHECK(count(" DEGRADED ") == 1); /* only the gap episode */
+
+	CHECK(count("worker-failed beam_lo") == 0);
+	CHECK(count("worker-failed door") == 0);
+	CHECK(count("worker-started beam_lo ") == 1);
+	CHECK(count("worker-started door ") == 1);
 	CHECK(kill(hub_pid, 0) == 0); /* hub still running */
 	CHECK(stop_hub() == 0);
-	CHECK(count("worker-stopped ") == 2); /* the two still running */
-	CHECK(gone(worker_pid("beam_lo")) && gone(worker_pid("door")));
+	CHECK(count("worker-stopped ") == 3); /* incl. the replacement */
+	CHECK(count(" restarts=1") == 2); /* restarted line + hub stop */
+	CHECK(gone(lo) && gone(door) && gone(hi2));
+}
+
+/*
+ * The door worker stops sending (SIGSTOP, so PROGRESS stops). After the
+ * 3 s stall timeout the hub kills it (SIGKILL works on a stopped
+ * process), reaps it, and starts a gen 2 worker that reports again.
+ */
+static void test_stalled_worker(void)
+{
+	pid_t door;
+
+	start_hub(sim_bin);
+	CHECK(wait_for(" initial ", 3, 3000));
+	door = worker_pid("door", 1);
+	CHECK(door > 0 && kill(door, SIGSTOP) == 0);
+	CHECK(wait_for("worker-failed door gen=1 reason=stall", 1, 5000));
+	CHECK(wait_for("worker-exit door gen=1", 1, 2000));
+	CHECK(count(" signal=9") == 1);
+	CHECK(wait_for("restarted door gen=1->2 ", 1, 3000));
+	CHECK(wait_for("reading door gen=2 ", 1, 3000));
+	CHECK(gone(door));
+	CHECK(count("worker-failed beam_") == 0);
+	CHECK(stop_hub() == 0);
+	CHECK(count("worker-stopped ") == 3);
 }
 
 /* A worker sending a non-message is dropped (SIGKILL) and reaped. */
@@ -249,17 +303,44 @@ static void test_malformed_message(void)
 	CHECK(wait_for("malformed ", 3, 3000));
 	CHECK(wait_for("reason=protocol", 3, 3000));
 	CHECK(wait_for(" signal=9", 3, 3000));
-	CHECK(count("kill=yes") == 3);
+	/* each dropped worker is replaced (and misbehaves again) */
+	CHECK(wait_for("restarted beam_lo gen=1->2 ", 1, 3000));
 	CHECK(stop_hub() == 0);
+	/* once stopped the log is final: every malformed worker, from any
+	 * gen, was dropped with SIGKILL */
+	CHECK(count("kill=yes") >= 3);
+	CHECK(count("kill=yes") == count("malformed "));
 }
 
-/* The worker program cannot start: exits are logged; hub stops cleanly. */
+/* Whether `text` appears in the log after the "hub stopping" line. */
+static int after_stopping(const char *text)
+{
+	const char *p = strstr(read_log(), "hub stopping");
+
+	return p && strstr(p, text) != NULL;
+}
+
+/*
+ * The worker program cannot start: every exit is logged, and the hub
+ * retries with growing delays (0.5 s, 1 s, 2 s) instead of a tight loop.
+ * SIGTERM during the 2 s wait starts nothing new and the hub stops
+ * cleanly.
+ */
 static void test_start_failure(void)
 {
 	start_hub("/nonexistent/sensord");
 	CHECK(wait_for(" status=127", 3, 3000));
 	CHECK(wait_for("worker-failed ", 3, 3000));
-	CHECK(stop_hub() == 0);
+	CHECK(wait_for("restart-scheduled beam_lo after gen=3 backoff=2000ms",
+		       1, 6000));
+	CHECK(count("restart-scheduled beam_lo after gen=1 backoff=500ms")
+	      == 1);
+	CHECK(count("restart-scheduled beam_lo after gen=2 backoff=1000ms")
+	      == 1);
+	CHECK(count("worker-started beam_lo ") == 3); /* no tight loop */
+	CHECK(stop_hub() == 0); /* inside the 2 s wait */
+	CHECK(count("restart of beam_lo cancelled: hub stopping") == 1);
+	CHECK(!after_stopping("worker-started "));
 	CHECK(count("hub stop:") == 1);
 }
 
@@ -271,8 +352,9 @@ int main(int argc, char **argv)
 	} tests[] = {
 		{ "combined flow, classification, clean shutdown",
 		  test_flow_classification_shutdown },
-		{ "worker exits while the others continue",
+		{ "worker killed, replaced while the others continue",
 		  test_worker_exit_others_continue },
+		{ "stalled worker killed and replaced", test_stalled_worker },
 		{ "malformed message drops the worker", test_malformed_message },
 		{ "worker program fails to start", test_start_failure },
 	};

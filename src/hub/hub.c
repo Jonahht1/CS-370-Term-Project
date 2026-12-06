@@ -16,10 +16,14 @@
  * connection or the log. Messages, socket EOF, and exit statuses all go
  * to the ordering module; its output records are what the log shows.
  *
- * FIRST MILESTONE LIMITS: a failed worker is stopped (if the ordering
- * module asks) and its sensor is logged as unavailable, but it is NOT
- * restarted yet, and there is no hourly heartbeat or resource report yet.
- * Both are the next milestone.
+ * RESTART: a failed worker is stopped (if the ordering module asks), its
+ * sensor is logged as unavailable, and once the old process has been
+ * reaped (SIGKILL if it has not exited REAP_NS after failing) a
+ * replacement with the next gen is started after a backoff: 0.5 s,
+ * doubling to 30 s for workers that keep failing, back to 0.5 s once a
+ * worker ran 60 s. The hub never sleeps for this; supervise() checks
+ * once per loop pass. No restarts once a stop was requested. There is no
+ * hourly heartbeat or resource report yet (roadmap J2).
  *
  * SIGINT/SIGTERM: SIGTERM to every worker, collect their BYE and exit
  * (SIGKILL after 3 s), then a final ordering step with every worker down,
@@ -45,6 +49,10 @@
 
 #define LOOP_MS 100              /* max poll wait: reaping, timeouts */
 #define SHUTDOWN_NS 3000000000ull /* SIGKILL workers still up after this */
+#define REAP_NS 3000000000ull     /* failed worker not exited: SIGKILL */
+#define BACKOFF_MIN_NS 500000000ull    /* first restart delay */
+#define BACKOFF_MAX_NS 30000000000ull  /* cap for repeated failures */
+#define BACKOFF_RESET_NS 60000000000ull /* ran this long: back to min */
 #define LOG_LINE 512
 
 static const char *const names[CLS_NUM_SENSORS] = {
@@ -55,8 +63,14 @@ struct slot {
 	pid_t pid;      /* 0 once reaped (or never started) */
 	int sock;       /* hub end, -1 once closed */
 	uint32_t gen;
-	int failed;     /* ordering module declared this worker failed */
-	int kill;       /* ... and asked for SIGKILL */
+	int failed;     /* worker failed (or could not start): needs restart */
+	int kill;       /* ... and the ordering module asked for SIGKILL */
+	int reap_killed;     /* SIGKILL sent because it outlived REAP_NS */
+	uint64_t started_ns; /* fork time of the current gen */
+	uint64_t failed_at;  /* when it failed */
+	uint64_t backoff_ns; /* delay used for the last restart (0: none) */
+	uint64_t restart_at; /* next restart due (0: not scheduled yet) */
+	unsigned restarts;   /* replacements started so far */
 };
 
 static struct slot slots[CLS_NUM_SENSORS];
@@ -214,15 +228,19 @@ static void on_order(void *ctx, const struct ord_out *r)
 		break;
 	case ORD_OUT_WORKER_FAILED:
 		logf_("worker-%s %s gen=%u reason=%s unknown_from=%llu.%09llu "
-		      "kill=%s (restart not implemented yet)",
+		      "kill=%s",
 		      r->u.failed.reason == ORD_R_BYE ? "stopped" : "failed",
 		      n, r->gen, ord_reason_name(r->u.failed.reason),
 		      SEC(r->u.failed.unknown_ns),
 		      r->u.failed.kill ? "yes" : "no");
 		if (r->sensor < CLS_NUM_SENSORS &&
 		    r->gen == slots[r->sensor].gen) {
-			slots[r->sensor].failed = 1;
-			slots[r->sensor].kill |= r->u.failed.kill;
+			struct slot *sl = &slots[r->sensor];
+
+			if (!sl->failed)
+				sl->failed_at = mono_now();
+			sl->failed = 1;
+			sl->kill |= r->u.failed.kill;
 		}
 		break;
 	}
@@ -249,6 +267,15 @@ static void act_on_failures(void)
 
 /* ---- workers ---- */
 
+/* Mark a slot whose worker could not be started, so supervise() retries
+ * it with backoff (it counts as having run for no time at all). */
+static int start_failed(struct slot *sl)
+{
+	sl->failed = 1;
+	sl->failed_at = sl->started_ns = mono_now();
+	return -1;
+}
+
 static int start_worker(enum cls_sensor s, const char *worker,
 			const char *p_ms)
 {
@@ -258,20 +285,23 @@ static int start_worker(enum cls_sensor s, const char *worker,
 	uint64_t t_fork;
 
 	sl->gen++;
+	sl->restart_at = 0;
+	sl->reap_killed = 0;
 	snprintf(gen, sizeof(gen), "%u", sl->gen);
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) < 0) {
-		logf_("start-failed %s: socketpair: %s", names[s],
-		      strerror(errno));
-		return -1;
+		logf_("start-failed %s gen=%u: socketpair: %s", names[s],
+		      sl->gen, strerror(errno));
+		return start_failed(sl);
 	}
 	t_fork = mono_now();
 	sl->pid = fork();
 	if (sl->pid < 0) {
-		logf_("start-failed %s: fork: %s", names[s], strerror(errno));
+		logf_("start-failed %s gen=%u: fork: %s", names[s], sl->gen,
+		      strerror(errno));
 		sl->pid = 0;
 		close(sv[0]);
 		close(sv[1]);
-		return -1;
+		return start_failed(sl);
 	}
 	if (sl->pid == 0) {
 		char *args[] = { (char *)worker, "-P", (char *)p_ms,
@@ -288,10 +318,77 @@ static int start_worker(enum cls_sensor s, const char *worker,
 	close(sv[1]);
 	sl->sock = sv[0];
 	sl->failed = sl->kill = 0;
-	ord_worker_started(&o, s, sl->gen, t_fork);
+	sl->started_ns = t_fork;
+	if (ord_worker_started(&o, s, sl->gen, t_fork) < 0) {
+		/* Should not happen: the sensor is down, gen is new, and
+		 * t_fork is fresh. Do not run a worker the ordering module
+		 * does not know about; reap it and try again later. */
+		logf_("start-rejected %s gen=%u pid=%d: ordering module "
+		      "refused it; SIGKILL", names[s], sl->gen, (int)sl->pid);
+		kill(sl->pid, SIGKILL);
+		close(sl->sock);
+		sl->sock = -1;
+		return start_failed(sl);
+	}
 	logf_("worker-started %s gen=%u pid=%d", names[s], sl->gen,
 	      (int)sl->pid);
 	return 0;
+}
+
+/*
+ * Restart failed workers (roadmap J1). Called once per loop pass, never
+ * during shutdown. For each failed sensor, in order:
+ *   1. the old process must be reaped first: it still holds the GPIO
+ *      line, so a replacement started earlier could not get it. If it has
+ *      not exited REAP_NS after failing, SIGKILL it (once).
+ *   2. schedule the restart: 0.5 s after a worker that ran 60 s or more
+ *      (or the first time), otherwise double the last delay, up to 30 s.
+ *   3. when due, start the next gen. The sensor stays unknown in the
+ *      classifier until that worker's INITIAL reading.
+ */
+static void supervise(const char *worker, const char *p_ms)
+{
+	uint64_t now = mono_now();
+
+	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
+		struct slot *sl = &slots[s];
+		uint32_t old_gen = sl->gen;
+
+		if (!sl->failed)
+			continue;
+		if (sl->pid > 0) {
+			if (!sl->reap_killed && now - sl->failed_at >= REAP_NS) {
+				logf_("worker %s gen=%u still running %llums "
+				      "after failing; SIGKILL", names[s],
+				      sl->gen, (unsigned long long)
+				      ((now - sl->failed_at) / 1000000ull));
+				kill(sl->pid, SIGKILL);
+				sl->reap_killed = 1;
+			}
+			continue;
+		}
+		if (sl->sock >= 0)
+			continue; /* act_on_failures() closes it first */
+		if (sl->restart_at == 0) {
+			if (sl->backoff_ns == 0 ||
+			    sl->failed_at - sl->started_ns >= BACKOFF_RESET_NS)
+				sl->backoff_ns = BACKOFF_MIN_NS;
+			else if ((sl->backoff_ns *= 2) > BACKOFF_MAX_NS)
+				sl->backoff_ns = BACKOFF_MAX_NS;
+			sl->restart_at = now + sl->backoff_ns;
+			logf_("restart-scheduled %s after gen=%u backoff=%llums",
+			      names[s], sl->gen, (unsigned long long)
+			      (sl->backoff_ns / 1000000ull));
+			continue;
+		}
+		if (now < sl->restart_at)
+			continue;
+		sl->restarts++;
+		if (start_worker((enum cls_sensor)s, worker, p_ms) == 0)
+			logf_("restarted %s gen=%u->%u pid=%d restarts=%u",
+			      names[s], old_gen, sl->gen, (int)sl->pid,
+			      sl->restarts);
+	}
 }
 
 /* Log one received reading with its original timestamp. */
@@ -445,19 +542,26 @@ int main(int argc, char **argv)
 		slots[s].sock = -1;
 
 	logf_("hub start pid=%d worker=%s progress=%sms "
-	      "(classifier thresholds uncalibrated; restarts not implemented "
-	      "yet)", (int)getpid(), worker, p_ms);
+	      "(classifier thresholds uncalibrated)", (int)getpid(), worker,
+	      p_ms);
 	for (int s = 0; s < CLS_NUM_SENSORS; s++)
 		start_worker((enum cls_sensor)s, worker, p_ms);
 	sync_log();
 
-	while (!stop_requested)
+	while (!stop_requested) {
 		step();
+		if (!stop_requested)
+			supervise(worker, p_ms);
+		sync_log();
+	}
 
 	logf_("hub stopping: SIGTERM to workers");
 	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
 		if (slots[s].pid > 0)
 			kill(slots[s].pid, SIGTERM);
+		else if (slots[s].failed)
+			logf_("restart of %s cancelled: hub stopping",
+			      names[s]);
 	}
 	deadline = mono_now() + SHUTDOWN_NS;
 	while (step() > 0) {
@@ -480,13 +584,14 @@ int main(int argc, char **argv)
 	ord_check(&o, mono_now()); /* every worker down: finish in order */
 	logf_("hub stop: episodes=%llu readings_applied=%llu "
 	      "timing_faults=%llu invalidations=%llu discarded=%llu "
-	      "worker_stops_and_failures=%llu",
+	      "worker_stops_and_failures=%llu restarts=%u",
 	      (unsigned long long)o.n.episodes,
 	      (unsigned long long)o.n.applied,
 	      (unsigned long long)o.n.timing_faults,
 	      (unsigned long long)o.n.invalidations,
 	      (unsigned long long)o.n.discarded,
-	      (unsigned long long)o.n.failures);
+	      (unsigned long long)o.n.failures,
+	      slots[0].restarts + slots[1].restarts + slots[2].restarts);
 	sync_log();
 	close(log_fd);
 	return log_broken ? 1 : 0;
