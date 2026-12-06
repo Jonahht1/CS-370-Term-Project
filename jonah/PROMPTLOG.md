@@ -145,6 +145,59 @@ the 30 s timeout or no debounce on the beams is the right choice.)_
 
 ---
 
+## Episode 5: "What haven't I tested?", and scripted fault injection
+
+**Date:** 2026-12-06. **Commits:** f30faad (evidence), DESIGN.md J1 status.
+
+**What I asked:** after J1 looked done, I asked the agent what I had not
+tested yet.
+
+**What the agent said:** four behaviors had never run at all: the backoff
+reset after 60 s of running, the 30 s cap, the SIGKILL of a failed worker
+that does not exit, and the `socketpair`/`fork` retry. Others had run only
+in simulation: repeated failures with a real worker, and a degraded episode
+with real beams. And no check covered leaks over many restarts, which
+matters for the 48-hour run. It admitted it had left the **60 s reset** out
+of its earlier list of gaps (episode 1), even though neither live kill
+could have exercised it (both were first failures, which use 0.5 s anyway).
+
+**What it did:** wrote `evidence/hub-j1-stress-2026-12-06.sh` and ran it on
+the Pi with no hand actions:
+1. held GPIO22 busy with `gpiomon`, so every beam_hi worker failed with
+   `code=2 fatal`, then released it;
+2. used a stand-in worker that closes its socket but keeps running;
+3. killed every `sensord` process every 0.25 s for 150 s, then checked the
+   hub's `/proc/<pid>/fd`, children, zombies, and VmRSS, waited 65 s, and
+   killed beam_hi once more.
+
+**Real output it checked:**
+
+```
+beam_hi: 500 1000 2000 4000 8000 16000 30000 30000 30000 30000 500
+worker beam_lo gen=1 still running 3006ms after failing; SIGKILL
+baseline:    fds=7 children=3 zombies=0 rss=1600 kB
+after churn: fds=7 children=3 zombies=0 rss=1600 kB workers=3
+restart-scheduled beam_hi after gen=11 backoff=500ms
+```
+
+All four behaviors worked, and nothing leaked over 31 restarts.
+
+**New findings:**
+- After a long fault, recovery can take up to 30 s: the line was released at
+  18:17:52, but beam_hi only came back at 18:18:04 because the hub was in a
+  16 s wait. This goes in `EVALUATION.md` next to the 10 s target.
+- The busy-line failure is logged only as `code=2`, which is unreadable
+  (J3).
+
+**Still not covered:** the `socketpair`/`fork` retry, a degraded episode
+with real beams, and unplugging a sensor.
+
+**My judgment:** _(TODO: is up to 30 s of recovery after a long fault
+acceptable for this device, or should the cap be lower? Was it right to
+trust the agent's first list of gaps?)_
+
+---
+
 ## Still needed in this file
 
 - One **rejected diff** (an agent change I turned down, and why).
