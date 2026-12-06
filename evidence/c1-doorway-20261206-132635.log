@@ -1,0 +1,24 @@
+2026-12-06 13:26:35.220 sensortest start
+2026-12-06 13:26:35.220 sensortest mode edge-events
+2026-12-06 13:26:35.220 [mono 7403.881975835] beam_lo (GPIO17) initial clear
+2026-12-06 13:26:35.220 [mono 7403.881975835] beam_hi (GPIO22) initial clear
+2026-12-06 13:26:35.220 [mono 7403.881975835] door    (GPIO27) initial closed
+2026-12-06 13:26:42.669 [mono 7411.331367152] beam_lo (GPIO17) falling blocked
+2026-12-06 13:26:42.701 [mono 7411.363046429] beam_lo (GPIO17) rising  clear
+2026-12-06 13:26:42.708 [mono 7411.370087919] beam_lo (GPIO17) falling blocked
+2026-12-06 13:26:42.780 [mono 7411.442544907] beam_lo (GPIO17) rising  clear
+2026-12-06 13:26:42.789 [mono 7411.451050920] beam_lo (GPIO17) falling blocked
+2026-12-06 13:26:42.826 [mono 7411.487426376] beam_lo (GPIO17) rising  clear
+2026-12-06 13:26:45.271 [mono 7413.933465102] beam_lo (GPIO17) falling blocked
+2026-12-06 13:26:45.327 [mono 7413.989197895] beam_lo (GPIO17) rising  clear
+2026-12-06 13:26:48.691 [mono 7417.352671504] beam_lo (GPIO17) falling blocked
+2026-12-06 13:26:48.755 [mono 7417.417300937] beam_lo (GPIO17) rising  clear
+2026-12-06 13:27:02.320 [mono 7430.981782184] beam_hi (GPIO22) falling blocked
+2026-12-06 13:27:02.451 [mono 7431.113486017] beam_hi (GPIO22) rising  clear
+2026-12-06 13:27:04.032 [mono 7432.694545232] beam_hi (GPIO22) falling blocked
+2026-12-06 13:27:04.114 [mono 7432.775913292] beam_hi (GPIO22) rising  clear
+2026-12-06 13:27:05.342 [mono 7434.004099013] beam_hi (GPIO22) falling blocked
+2026-12-06 13:27:05.425 [mono 7434.086724673] beam_hi (GPIO22) rising  clear
+2026-12-06 13:27:23.286 [mono 7451.948013211] door    (GPIO27) rising  open
+2026-12-06 13:27:30.030 [mono 7458.692015205] door    (GPIO27) falling closed
+2026-12-06 13:37:32.425 sensortest stop
