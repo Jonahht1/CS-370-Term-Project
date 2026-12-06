@@ -1,0 +1,71 @@
+2026-12-06 18:17:32.402 [mono 2997.487380174] hub start pid=3101 worker=../sensord/sensord progress=200ms (classifier thresholds uncalibrated)
+2026-12-06 18:17:32.402 [mono 2997.487604489] worker-started beam_lo gen=1 pid=3103
+2026-12-06 18:17:32.402 [mono 2997.487721730] worker-started beam_hi gen=1 pid=3104
+2026-12-06 18:17:32.402 [mono 2997.487881100] worker-started door gen=1 pid=3105
+2026-12-06 18:17:32.420 [mono 2997.506003711] reading beam_lo gen=1 seq=1 initial clear t=2997.488644063 rx=2997.506000637
+2026-12-06 18:17:32.420 [mono 2997.506023008] worker-error beam_hi gen=1 code=2 fatal
+2026-12-06 18:17:32.420 [mono 2997.506026878] worker-failed beam_hi gen=1 reason=fatal-error unknown_from=2997.487627434 kill=no
+2026-12-06 18:17:32.420 [mono 2997.506030008] unavailable beam_hi gen=1: classifier sees it as unknown from t=2997.487627434
+2026-12-06 18:17:32.420 [mono 2997.506044693] reading door gen=1 seq=1 initial closed t=2997.488572674 rx=2997.506044193
+2026-12-06 18:17:32.420 [mono 2997.506056137] worker-exit beam_hi gen=1 pid=3104 status=1
+2026-12-06 18:17:32.427 [mono 2997.512259563] restart-scheduled beam_hi after gen=1 backoff=500ms
+2026-12-06 18:17:33.014 [mono 2998.099416933] worker-started beam_hi gen=2 pid=3107
+2026-12-06 18:17:33.014 [mono 2998.099464415] restarted beam_hi gen=1->2 pid=3107 restarts=1
+2026-12-06 18:17:33.019 [mono 2998.104105230] worker-error beam_hi gen=2 code=2 fatal
+2026-12-06 18:17:33.019 [mono 2998.104120155] worker-failed beam_hi gen=2 reason=fatal-error unknown_from=2998.099302804 kill=no
+2026-12-06 18:17:33.019 [mono 2998.104141007] worker-exit beam_hi gen=2 pid=3107 status=1
+2026-12-06 18:17:33.026 [mono 2998.111279507] restart-scheduled beam_hi after gen=2 backoff=1000ms
+2026-12-06 18:17:33.214 [mono 2998.299567192] unavailable beam_hi gen=2: classifier sees it as unknown from t=2998.099302804
+2026-12-06 18:17:34.115 [mono 2999.200657988] worker-started beam_hi gen=3 pid=3108
+2026-12-06 18:17:34.115 [mono 2999.200688803] restarted beam_hi gen=2->3 pid=3108 restarts=2
+2026-12-06 18:17:34.120 [mono 2999.206035173] worker-error beam_hi gen=3 code=2 fatal
+2026-12-06 18:17:34.120 [mono 2999.206051636] worker-failed beam_hi gen=3 reason=fatal-error unknown_from=2999.200531933 kill=no
+2026-12-06 18:17:34.120 [mono 2999.206074840] worker-exit beam_hi gen=3 pid=3108 status=1
+2026-12-06 18:17:34.126 [mono 2999.212012229] restart-scheduled beam_hi after gen=3 backoff=2000ms
+2026-12-06 18:17:34.215 [mono 2999.300632784] unavailable beam_hi gen=3: classifier sees it as unknown from t=2999.200531933
+2026-12-06 18:17:36.217 [mono 3001.302851228] worker-started beam_hi gen=4 pid=3109
+2026-12-06 18:17:36.217 [mono 3001.302881654] restarted beam_hi gen=3->4 pid=3109 restarts=3
+2026-12-06 18:17:36.222 [mono 3001.307670579] worker-error beam_hi gen=4 code=2 fatal
+2026-12-06 18:17:36.222 [mono 3001.307687024] worker-failed beam_hi gen=4 reason=fatal-error unknown_from=3001.302712635 kill=no
+2026-12-06 18:17:36.222 [mono 3001.307709246] worker-exit beam_hi gen=4 pid=3109 status=1
+2026-12-06 18:17:36.230 [mono 3001.315579024] restart-scheduled beam_hi after gen=4 backoff=4000ms
+2026-12-06 18:17:36.417 [mono 3001.502958431] unavailable beam_hi gen=4: classifier sees it as unknown from t=3001.302712635
+2026-12-06 18:17:37.047 [mono 3002.132317875] reading beam_lo gen=1 seq=26 edge blocked t=3002.132269097 rx=3002.132314986
+2026-12-06 18:17:40.250 [mono 3005.335904133] worker-started beam_hi gen=5 pid=3110
+2026-12-06 18:17:40.250 [mono 3005.335939596] restarted beam_hi gen=4->5 pid=3110 restarts=4
+2026-12-06 18:17:40.256 [mono 3005.341941818] worker-error beam_hi gen=5 code=2 fatal
+2026-12-06 18:17:40.256 [mono 3005.341959651] worker-failed beam_hi gen=5 reason=fatal-error unknown_from=3005.335748170 kill=no
+2026-12-06 18:17:40.256 [mono 3005.341981799] worker-exit beam_hi gen=5 pid=3110 status=1
+2026-12-06 18:17:40.262 [mono 3005.347163373] restart-scheduled beam_hi after gen=5 backoff=8000ms
+2026-12-06 18:17:40.450 [mono 3005.535951355] unavailable beam_hi gen=5: classifier sees it as unknown from t=3005.335748170
+2026-12-06 18:17:48.359 [mono 3013.444607257] worker-started beam_hi gen=6 pid=3111
+2026-12-06 18:17:48.359 [mono 3013.444651257] restarted beam_hi gen=5->6 pid=3111 restarts=5
+2026-12-06 18:17:48.362 [mono 3013.448048665] worker-error beam_hi gen=6 code=2 fatal
+2026-12-06 18:17:48.362 [mono 3013.448069498] worker-failed beam_hi gen=6 reason=fatal-error unknown_from=3013.444434406 kill=no
+2026-12-06 18:17:48.363 [mono 3013.448093128] worker-exit beam_hi gen=6 pid=3111 status=1
+2026-12-06 18:17:48.368 [mono 3013.453339072] restart-scheduled beam_hi after gen=6 backoff=16000ms
+2026-12-06 18:17:48.459 [mono 3013.544528961] unavailable beam_hi gen=6: classifier sees it as unknown from t=3013.444434406
+2026-12-06 18:17:56.658 [mono 3021.743277419] reading beam_lo gen=1 seq=125 edge clear t=3021.743237160 rx=3021.743271864
+2026-12-06 18:17:56.686 [mono 3021.771244697] reading beam_lo gen=1 seq=127 edge blocked t=3021.771212123 rx=3021.771243104
+2026-12-06 18:17:56.804 [mono 3021.889458326] reading beam_lo gen=1 seq=129 edge clear t=3021.889431419 rx=3021.889456789
+2026-12-06 18:17:58.005 [mono 3023.090748604] episode #1 uncertain door=closed start=3002.132269097 end=3021.889431419 lo=19729ms hi=0ms both=0ms DEGRADED decided=3022.889431419
+2026-12-06 18:18:04.412 [mono 3029.497810877] worker-started beam_hi gen=7 pid=3114
+2026-12-06 18:18:04.412 [mono 3029.497867174] restarted beam_hi gen=6->7 pid=3114 restarts=6
+2026-12-06 18:18:04.423 [mono 3029.508759989] reading beam_hi gen=7 seq=1 initial blocked t=3029.498683877 rx=3029.508756526
+2026-12-06 18:18:05.825 [mono 3030.910280691] reading beam_lo gen=1 seq=176 edge blocked t=3030.910237914 rx=3030.910276377
+2026-12-06 18:18:05.938 [mono 3031.023404580] reading beam_lo gen=1 seq=178 edge clear t=3031.023374580 rx=3031.023402728
+2026-12-06 18:18:07.139 [mono 3032.224687135] episode #2 uncertain door=closed start=3030.910237914 end=3031.023374580 lo=113ms hi=0ms both=0ms DEGRADED decided=3032.023374580
+2026-12-06 18:18:07.280 [mono 3032.365441135] reading beam_lo gen=1 seq=186 edge blocked t=3032.365409005 rx=3032.365439394
+2026-12-06 18:18:07.336 [mono 3032.421290728] reading beam_lo gen=1 seq=188 edge clear t=3032.421256894 rx=3032.421288302
+2026-12-06 18:18:07.416 [mono 3032.501433690] reading beam_lo gen=1 seq=190 edge blocked t=3032.501400783 rx=3032.501431709
+2026-12-06 18:18:09.415 [mono 3034.500912986] hub stopping: SIGTERM to workers
+2026-12-06 18:18:09.416 [mono 3034.501113856] worker-stopped beam_lo gen=1 reason=bye unknown_from=3034.293346986 kill=no
+2026-12-06 18:18:09.416 [mono 3034.501149652] unavailable beam_lo gen=1: classifier sees it as unknown from t=3034.293346986
+2026-12-06 18:18:09.416 [mono 3034.501164745] worker-stopped beam_hi gen=7 reason=bye unknown_from=3034.303856763 kill=no
+2026-12-06 18:18:09.416 [mono 3034.501173523] unavailable beam_hi gen=7: classifier sees it as unknown from t=3034.303856763
+2026-12-06 18:18:09.416 [mono 3034.501189300] worker-stopped door gen=1 reason=bye unknown_from=3034.327994726 kill=no
+2026-12-06 18:18:09.416 [mono 3034.501200282] unavailable door gen=1: classifier sees it as unknown from t=3034.327994726
+2026-12-06 18:18:09.521 [mono 3034.606852523] worker-exit beam_lo gen=1 pid=3103 status=0
+2026-12-06 18:18:09.521 [mono 3034.606910597] worker-exit door gen=1 pid=3105 status=0
+2026-12-06 18:18:09.521 [mono 3034.606929745] worker-exit beam_hi gen=7 pid=3114 status=0
+2026-12-06 18:18:09.525 [mono 3034.610119819] hub stop: episodes=2 readings_applied=21 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=9 restarts=6

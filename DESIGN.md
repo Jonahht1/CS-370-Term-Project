@@ -463,7 +463,7 @@ This section lists everything left to build, measure, and submit, as of 2026-12-
 - `make test` and `make asan` pass in `src/hub` on the Pi.
 - Live `kill -9` on the Pi: first reading from the replacement 0.53 s and 0.64 s after the kill (target 10 s): `evidence/hub-j1-restart-2026-12-06.md`, `evidence/hub-j1-live-session-2026-12-06.md`.
 
-Not covered by a test: the 30 s backoff cap (reaching it takes about a minute of repeated failures; it is one comparison in `supervise()`), and retry after a `socketpair` or `fork` failure (in the code, hard to cause in a test). The plan below is kept as the record of what was asked for.
+Stress checks on the Pi (`evidence/hub-j1-stress-2026-12-06.md`): a busy GPIO line gave delays of 0.5 to 16 s and recovered once released; 150 s of killing every worker reached and held the 30 s cap, with the hub's fds, children, zombies, and RSS unchanged after 30 restarts; the delay reset to 0.5 s after a worker ran 60 s; and a failed worker that kept running was SIGKILLed 3.006 s after failing. Still not covered: retry after a `socketpair` or `fork` failure (in the code, hard to cause), and a degraded episode in the gap with real beams (SIMULATED only). The plan below is kept as the record of what was asked for.
 
 **Goal:** when one worker fails, the hub replaces it while the other two keep running and classifying. Before J1, the failed sensor stayed unavailable until the whole hub was restarted.
 

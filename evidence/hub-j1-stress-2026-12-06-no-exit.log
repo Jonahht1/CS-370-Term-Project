@@ -1,0 +1,36 @@
+2026-12-06 18:18:09.625 [mono 3034.710469504] hub start pid=3124 worker=/root/j1-stress/closer.sh progress=200ms (classifier thresholds uncalibrated)
+2026-12-06 18:18:09.625 [mono 3034.710649819] worker-started beam_lo gen=1 pid=3126
+2026-12-06 18:18:09.625 [mono 3034.710761911] worker-started beam_hi gen=1 pid=3127
+2026-12-06 18:18:09.625 [mono 3034.710905115] worker-started door gen=1 pid=3128
+2026-12-06 18:18:09.630 [mono 3034.715148226] worker-failed beam_lo gen=1 reason=exited unknown_from=3034.710523485 kill=no
+2026-12-06 18:18:09.630 [mono 3034.715165393] unavailable beam_lo gen=1: classifier sees it as unknown from t=3034.710523485
+2026-12-06 18:18:09.630 [mono 3034.715173115] worker-failed beam_hi gen=1 reason=exited unknown_from=3034.710664115 kill=no
+2026-12-06 18:18:09.630 [mono 3034.715176041] unavailable beam_hi gen=1: classifier sees it as unknown from t=3034.710664115
+2026-12-06 18:18:09.630 [mono 3034.715182263] worker-failed door gen=1 reason=exited unknown_from=3034.710776634 kill=no
+2026-12-06 18:18:09.630 [mono 3034.715187411] unavailable door gen=1: classifier sees it as unknown from t=3034.710776634
+2026-12-06 18:18:12.636 [mono 3037.721412984] worker beam_lo gen=1 still running 3006ms after failing; SIGKILL
+2026-12-06 18:18:12.636 [mono 3037.721451280] worker beam_hi gen=1 still running 3006ms after failing; SIGKILL
+2026-12-06 18:18:12.636 [mono 3037.721457687] worker door gen=1 still running 3006ms after failing; SIGKILL
+2026-12-06 18:18:12.739 [mono 3037.825009669] worker-exit beam_lo gen=1 pid=3126 signal=9
+2026-12-06 18:18:12.739 [mono 3037.825029558] worker-exit beam_hi gen=1 pid=3127 signal=9
+2026-12-06 18:18:12.739 [mono 3037.825036687] worker-exit door gen=1 pid=3128 signal=9
+2026-12-06 18:18:12.743 [mono 3037.828864335] restart-scheduled beam_lo after gen=1 backoff=500ms
+2026-12-06 18:18:12.743 [mono 3037.828873817] restart-scheduled beam_hi after gen=1 backoff=500ms
+2026-12-06 18:18:12.743 [mono 3037.828877317] restart-scheduled door after gen=1 backoff=500ms
+2026-12-06 18:18:13.247 [mono 3038.332759668] worker-started beam_lo gen=2 pid=3129
+2026-12-06 18:18:13.247 [mono 3038.332778817] restarted beam_lo gen=1->2 pid=3129 restarts=1
+2026-12-06 18:18:13.247 [mono 3038.332907817] worker-started beam_hi gen=2 pid=3130
+2026-12-06 18:18:13.247 [mono 3038.332917539] restarted beam_hi gen=1->2 pid=3130 restarts=1
+2026-12-06 18:18:13.247 [mono 3038.333035650] worker-started door gen=2 pid=3131
+2026-12-06 18:18:13.247 [mono 3038.333044594] restarted door gen=1->2 pid=3131 restarts=1
+2026-12-06 18:18:13.251 [mono 3038.336625650] worker-failed beam_lo gen=2 reason=exited unknown_from=3038.332631372 kill=no
+2026-12-06 18:18:13.251 [mono 3038.336650261] unavailable beam_lo gen=2: classifier sees it as unknown from t=3038.332631372
+2026-12-06 18:18:13.251 [mono 3038.336661261] worker-failed beam_hi gen=2 reason=exited unknown_from=3038.332790076 kill=no
+2026-12-06 18:18:13.251 [mono 3038.336665298] unavailable beam_hi gen=2: classifier sees it as unknown from t=3038.332790076
+2026-12-06 18:18:13.251 [mono 3038.336673465] worker-failed door gen=2 reason=exited unknown_from=3038.332928391 kill=no
+2026-12-06 18:18:13.251 [mono 3038.336679483] unavailable door gen=2: classifier sees it as unknown from t=3038.332928391
+2026-12-06 18:18:14.625 [mono 3039.710736594] hub stopping: SIGTERM to workers
+2026-12-06 18:18:14.725 [mono 3039.810915149] worker-exit beam_lo gen=2 pid=3129 signal=15
+2026-12-06 18:18:14.725 [mono 3039.810948371] worker-exit beam_hi gen=2 pid=3130 signal=15
+2026-12-06 18:18:14.725 [mono 3039.810957927] worker-exit door gen=2 pid=3131 signal=15
+2026-12-06 18:18:14.729 [mono 3039.814199649] hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=6 restarts=3
