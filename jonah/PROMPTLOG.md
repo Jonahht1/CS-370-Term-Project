@@ -5,7 +5,7 @@ asked, what the agent did, what I checked against real output, and what
 changed. The raw `.jsonl` transcripts are the full record; quotes here are
 short. The spec asks for 6 to 10 episodes, including one revised plan, one
 rejected diff, one tool-output debugging loop with real hardware evidence,
-and one review of Cole's work. This file covers J1 (worker restart) so far.
+and one review of Cole's work. This file covers J1 (worker restart) and J2 (health reports) so far.
 
 Lines marked **My judgment** are mine to write: they are what I defend at
 the demo, so the agent does not fill them in.
@@ -195,6 +195,52 @@ with real beams, and unplugging a sensor.
 **My judgment:** _(TODO: is up to 30 s of recovery after a long fault
 acceptable for this device, or should the cap be lower? Was it right to
 trust the agent's first list of gaps?)_
+
+---
+
+## Episode 6: J2 health reports, and the run that caught a flood
+
+**Date:** 2026-12-06. **Commits:** bc2fed7 (code and tests), plus the
+evidence and docs commit on branch `j2-health-reports` (not pushed yet;
+I asked to keep J2 separate from main).
+
+**What I asked:** start J2 from `DESIGN.md` section 9, then run it on my Pi
+for a few hours.
+
+**What the agent did:** added a `-R secs` option (1 to 3600, default 900), a
+first report 5 s after start, and a final one before shutdown. Each report
+is a `health hub` line (uptime, RSS and CPU from `/proc`, workers up,
+restarts, episodes per label, the ordering counters) and one line per
+worker (gen, pid, restart count, progress age, RSS, CPU, readings, edges).
+The worker counters are summed across restarts so they do not reset. Tests:
+`test_health_reports()` (`-R 1`, counts after a human-sized episode, then a
+kill and a check for the new pid, gen 2, and `restart_count=1`) and
+`test_bad_report_interval()`.
+
+**What the real output showed, twice:**
+1. A 36 s check with `-R 10` on my loose, unmounted beams. The reports went
+   `restarts_total=3 -> 6 -> 7 -> 8`. In the log: 106 `code=5` (events
+   lost) errors and 92 timing faults from beam_lo, and the queue overflow
+   dropped the **healthy** door and beam_hi workers, not beam_lo.
+2. A 4 h 53 min run with the default 15 minutes: 21 reports, RSS 1600 kB in
+   every one, no restarts, orderly stop.
+
+```
+health hub uptime=17593s rss=1600kB cpu=2800ms workers_up=3/3 restarts_total=0 ... overflows=0
+```
+
+Both logs and a note are in `evidence/hub-j2-health-2026-12-06.md`.
+
+**What changed because of it:** nothing in the code yet. The flood is
+listed as an open question for the soak (the overflow policy in `order.c`
+is Cole's area), and the repeated `code=5` lines go to J3.
+
+**Gap the agent named:** the `/proc` read when a worker has just exited
+returns `?` in the code, but no test races it on purpose.
+
+**My judgment:** _(TODO: is dropping the quiet workers on overflow the
+right policy, and what do I ask Cole? Is 15 minutes the right default when
+the spec only needs hourly?)_
 
 ---
 
