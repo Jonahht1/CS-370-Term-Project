@@ -50,23 +50,35 @@ Both logs are unchanged byte-for-byte copies of what the hub wrote:
 
 ## Run 2: 36 s with `-R 10`, during a beam_lo edge flood
 
-A short first live check run just before the commit, with the J2 code
-(reports every 10 s), 18:40:18 to 18:40:54 UTC. It is kept because the
-reports caught a real problem.
+A short first live check, run just before the commit with the J2 code
+(reports every 10 s), 18:40:18 to 18:40:54 UTC. The script started the hub,
+waited 22 s, sent `kill -9` to the beam_hi worker on purpose, waited 14 s,
+and sent SIGTERM to the hub. It is kept because the reports also caught a
+problem nobody caused on purpose.
 
-- From the first second, beam_lo produced a flood of edges: 1106 readings,
-  **106 `worker-error beam_lo ... code=5`** (`DM_ERR_EVENTS_LOST`: sequence
-  gap or repeated edge), and **92 beam_lo timing faults** in 36 s.
+- **The deliberate kill (18:40:40.5)** hit beam_hi gen 4. The next report
+  showed it: `health beam_hi down gen=4 pid=0 restart_count=3` and
+  `workers_up=2/3`. gen 5 started 4 s later (the backoff had grown from
+  the earlier failures), and the following report showed
+  `health beam_hi up gen=5 pid=4733 restart_count=4`.
+- **The flood (not caused on purpose).** From the first second, beam_lo
+  produced a flood of edges: 1106 readings, **106 `worker-error beam_lo ...
+  code=5`** (`DM_ERR_EVENTS_LOST`: sequence gap or repeated edge), and
+  **92 beam_lo timing faults** in 36 s.
 - The ordering queue overflowed (`overflows=4`). The overflow policy
   dropped the **quiet, healthy** workers: `worker-failed door gen=1
   reason=overflow` and `worker-failed beam_hi gen=1 reason=overflow`, while
   beam_lo itself failed for `reason=timing`. All three were restarted
-  (J1), and the same thing happened again 13 s later. 8 restarts in 36 s.
+  (J1), and the same thing happened again 13 s later. Of the 8 restarts,
+  **7 came from the flood** and 1 from the deliberate kill.
 - The reports showed it plainly (`restarts_total` 3 -> 6 -> 7 -> 8,
   `failures`, `overflows`, `timing_faults`), and the hub's RSS stayed at
   1600 kB.
-- Likely cause: the loose beam_lo receiver sitting at the edge of its
-  beam. Not investigated further here.
+- Right after this run, with the hub stopped, `gpiomon` saw 0 edges in 5 s
+  on each of GPIO17, 22, and 27, so the flood had stopped by then. Likely
+  cause: the loose beam_lo receiver sitting at the edge of its beam (Jonah:
+  the beams were not attached to anything and may have shifted). Not
+  investigated further.
 
 ## Against the J2 "done when" checks (`DESIGN.md` section 9)
 
