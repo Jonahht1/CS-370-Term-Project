@@ -2,7 +2,7 @@
 
 **Live run with the real `sensord` workers on the real GPIO lines. No
 replayed, synthetic, or simulated data.** Jonah ran the hub from commit
-9a9e474 (branch `j1-worker-restart`) on his Raspberry Pi 5 (DietPi,
+4d88335 (branch `j1-worker-restart`) on his Raspberry Pi 5 (DietPi,
 Debian 13, kernel 6.18.50+rpt-rpi-2712, gcc 14.2.0, libgpiod 2.2.1),
 sensors on the bench, **not mounted in a doorway**. This is the J1 first
 milestone check from `DESIGN.md` section 9: `kill -9` one live worker and

@@ -1,7 +1,7 @@
 # Hub live session with J1 restart, 2026-12-06
 
 **Live, hand-operated session with the real sensors. No replayed,
-synthetic, or simulated data.** Jonah ran the hub from commit 9a9e474
+synthetic, or simulated data.** Jonah ran the hub from commit 4d88335
 (branch `j1-worker-restart`) on his Raspberry Pi 5 (DietPi, Debian 13,
 kernel 6.18.50+rpt-rpi-2712, gcc 14.2.0, libgpiod 2.2.1) for about 27
 minutes, 17:41:12 to 18:08:21, while aligning the beams by hand and

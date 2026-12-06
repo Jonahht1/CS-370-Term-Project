@@ -14,7 +14,7 @@ the demo, so the agent does not fill them in.
 
 ## Episode 1: Building J1 (automatic worker restart) from the roadmap
 
-**Date:** 2026-12-06. **Commits:** 9a9e474 (code and tests), b23a1cc (docs).
+**Date:** 2026-12-06. **Commits:** 4d88335 (code and tests), b7f6bda (docs).
 
 **What I asked:** after Cole's message that restart and health logging had
 to be ready before the soak, I asked the agent to start J1 from
@@ -147,7 +147,7 @@ the 30 s timeout or no debounce on the beams is the right choice.)_
 
 ## Episode 5: "What haven't I tested?", and scripted fault injection
 
-**Date:** 2026-12-06. **Commits:** f30faad (evidence), DESIGN.md J1 status.
+**Date:** 2026-12-06. **Commits:** 2a73ba3 (evidence), DESIGN.md J1 status.
 
 **What I asked:** after J1 looked done, I asked the agent what I had not
 tested yet.

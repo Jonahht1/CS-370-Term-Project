@@ -454,7 +454,7 @@ This section lists everything left to build, measure, and submit, as of 2026-12-
 
 ### J1. Automatic worker restart (Jonah's proposed first milestone)
 
-**Status: done 2026-12-06** (Jonah; branch `j1-worker-restart`, commit 9a9e474). Against the checks under "Done when" below:
+**Status: done 2026-12-06** (Jonah; branch `j1-worker-restart`, commit 4d88335). Against the checks under "Done when" below:
 
 - SIMULATED kill test: done, by updating `test_worker_exit_others_continue()` (kept, not deleted; reason in the commit message). It checks the failure, `signal=9`, the 500 ms backoff, gen 2 with a new pid and an `initial` reading, a `DEGRADED` uncertain episode in the gap, a clean `human-sized` episode after recovery, and that beam_lo and door keep their gen 1 workers.
 - Repeated failures and a program that cannot start: `test_start_failure()` checks restarts at 0.5, 1, and 2 s with no tight loop.

@@ -5,7 +5,7 @@
 stand-in worker (a 3-line shell script, below), not sensor data. No
 replayed, synthetic, or simulated readings.** Jonah's Raspberry Pi 5
 (DietPi, Debian 13, kernel 6.18.50+rpt-rpi-2712, gcc 14.2.0, libgpiod
-2.2.1), hub from commit 9a9e474, sensors on the bench, not mounted. No hand
+2.2.1), hub from commit 4d88335, sensors on the bench, not mounted. No hand
 actions: the faults were all injected by `hub-j1-stress-2026-12-06.sh`
 (run as `bash /root/j1stress.sh`), which is saved here unchanged.
 
