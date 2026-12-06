@@ -1,0 +1,6 @@
+2026-12-06 14:18:17.895 sensortest start
+2026-12-06 14:18:17.895 sensortest mode polling interval=10ms (times are when a change was observed)
+2026-12-06 14:18:17.895 [mono 10506.556726661] beam_lo (GPIO17) initial clear
+2026-12-06 14:18:17.895 [mono 10506.556726661] beam_hi (GPIO22) initial clear
+2026-12-06 14:18:17.895 [mono 10506.556726661] door    (GPIO27) initial open
+2026-12-06 14:19:17.891 sensortest stop

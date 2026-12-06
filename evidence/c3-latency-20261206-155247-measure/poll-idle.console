@@ -1,0 +1,6 @@
+sensortest: timing beam_lo (polling). Ctrl+C to stop.
+# sensortest timing test, live beam_lo (GPIO17), ended 2026-12-06 15:54:57.060
+# mode=polling interval=10ms checks=5999 longest_gap_ms=10.307
+# Linux edge recording was ON during this polling run, only to provide reference times
+# samples=128 missed=0 ambiguous=0 boundary=0 lost_records=0 unreferenced=0
+# latency_ms mean=5.469 median=5.604 p95=9.450 max=9.944

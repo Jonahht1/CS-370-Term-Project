@@ -1,0 +1,6 @@
+2026-12-06 14:15:17.853 sensortest start
+2026-12-06 14:15:17.853 sensortest mode edge-events
+2026-12-06 14:15:17.853 [mono 10326.515186701] beam_lo (GPIO17) initial clear
+2026-12-06 14:15:17.853 [mono 10326.515186701] beam_hi (GPIO22) initial clear
+2026-12-06 14:15:17.853 [mono 10326.515186701] door    (GPIO27) initial open
+2026-12-06 14:16:17.852 sensortest stop

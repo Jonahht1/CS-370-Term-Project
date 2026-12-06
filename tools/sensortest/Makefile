@@ -9,17 +9,23 @@ TARGET  := sensortest
 
 all: $(TARGET)
 
-$(TARGET): sensortest.c
-	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+$(TARGET): sensortest.c timing.c timing.h
+	$(CC) $(CFLAGS) -o $@ sensortest.c timing.c $(LDLIBS)
 
 # AddressSanitizer + UBSan build for leak/memory checks.
-asan: sensortest.c
+asan: sensortest.c timing.c timing.h
 	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
-		-o $(TARGET)-asan $< $(LDLIBS)
+		-o $(TARGET)-asan sensortest.c timing.c $(LDLIBS)
+
+# SYNTHETIC unit tests of the -t pairing rules, under ASan + UBSan.
+test_timing: test_timing.c timing.c timing.h
+	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
+		-o $@ test_timing.c timing.c
 
 # Hardware smoke test on the Pi: line settings + clean ASan exit.
-test: asan
+test: asan test_timing
+	./test_timing
 	sh ./smoketest.sh
 
 clean:
-	rm -f $(TARGET) $(TARGET)-asan
+	rm -f $(TARGET) $(TARGET)-asan test_timing

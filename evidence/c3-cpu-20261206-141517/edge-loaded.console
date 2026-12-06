@@ -1,0 +1,8 @@
+sensortest: watching 3 lines on /dev/gpiochip0 (edge events), logging to evidence/c3-cpu-20261206-141517/edge-loaded.log. Ctrl+C to stop.
+2026-12-06 14:17:17.886 sensortest start
+2026-12-06 14:17:17.887 sensortest mode edge-events
+2026-12-06 14:17:17.887 [mono 10446.548720297] beam_lo (GPIO17) initial clear
+2026-12-06 14:17:17.887 [mono 10446.548720297] beam_hi (GPIO22) initial clear
+2026-12-06 14:17:17.887 [mono 10446.548720297] door    (GPIO27) initial open
+sensortest: stop requested, releasing GPIO lines
+2026-12-06 14:18:17.878 sensortest stop

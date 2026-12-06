@@ -31,7 +31,12 @@
  *            each session. This mode alone does not measure detection
  *            latency.
  *
+ * Timing test (-t, for C3): measures the delay from Linux recording a
+ * beam_lo change to this program noticing it. See the comment above
+ * time_edges().
+ *
  * Usage: sensortest [-p [-i ms]] [logfile]
+ *        sensortest -t [-p [-i ms]] newfile.csv
  * Stop with Ctrl+C (SIGINT) or SIGTERM; all resources are released.
  * `make test` checks the applied line settings and a clean ASan exit.
  */
@@ -50,6 +55,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "timing.h"
+
 #define CHIP_PATH   "/dev/gpiochip0"  /* pinctrl-rp1 on the Pi 5 */
 #define CONSUMER    "sensortest"
 #define EVENT_BUF   16                /* edge events read per wakeup */
@@ -58,6 +65,10 @@
 #define LOG_LINE    256               /* max bytes in one formatted line */
 #define DEFAULT_POLL_INTERVAL_MS 10   /* -p without -i */
 #define MAX_POLL_INTERVAL_MS 10000    /* slower would miss most doorway events */
+#define TIMING_SENSOR 0               /* -t measures sensors[0], beam_lo */
+#define TIMING_EVENTS 10000           /* -t: most pin changes kept */
+#define TIMING_SAMPLES 100000         /* -t -p: most checks kept (16 min at 10 ms) */
+#define TIMING_QUEUE 1024             /* -t: kernel event queue size */
 
 struct sensor {
 	const char *name;
@@ -226,9 +237,11 @@ static int install_signal_handlers(void)
  * reused: add_line_settings copies it, so changing the bias afterwards
  * does not affect lines already added. Kernel debounce filters edges, so
  * it is only requested in edge mode; polling debounces in watch_polling.
+ * The timing test requests edge detection on its one sensor only.
  */
 static int add_sensor_lines(struct gpiod_line_config *line_cfg,
-			    struct gpiod_line_settings *settings, int edges)
+			    struct gpiod_line_settings *settings, int edges,
+			    int timing)
 {
 	for (size_t i = 0; i < NUM_SENSORS; i++) {
 		const struct sensor *s = &sensors[i];
@@ -239,6 +252,12 @@ static int add_sensor_lines(struct gpiod_line_config *line_cfg,
 		}
 		gpiod_line_settings_set_debounce_period_us(settings,
 							   edges ? s->debounce_us : 0);
+		if (timing && gpiod_line_settings_set_edge_detection(settings,
+				i == TIMING_SENSOR ? GPIOD_LINE_EDGE_BOTH :
+						     GPIOD_LINE_EDGE_NONE)) {
+			perror("gpiod_line_settings_set_edge_detection");
+			return -1;
+		}
 		if (gpiod_line_config_add_line_settings(line_cfg, &s->offset, 1,
 							settings)) {
 			perror("gpiod_line_config_add_line_settings");
@@ -393,6 +412,284 @@ static int watch_polling(struct gpiod_line_request *req, int levels[],
 	return 0;
 }
 
+/*
+ * Timing test (-t). Both modes measure from the time Linux recorded the
+ * beam_lo change (the edge event's timestamp) to the time this program
+ * noticed it, both CLOCK_MONOTONIC. That excludes any delay between the
+ * beam being cut and Linux recording it.
+ *
+ *   edge     noticed = when the read that returned the event finished.
+ *   polling  noticed = when the first check to read the new level finished.
+ *            Edge events are on only as a reference: they are collected
+ *            after each check and never wake the loop or change its timing.
+ *
+ * Nothing is written until the run ends. Everything is kept in memory and
+ * timing.c then decides which check noticed which change.
+ */
+struct timing_run {
+	struct t_event *ev;
+	struct t_sample *samples; /* polling only */
+	uint64_t *scratch;
+	size_t nev;
+	size_t nsamples;
+};
+
+static void timing_free(struct timing_run *run)
+{
+	free(run->ev);
+	free(run->samples);
+	free(run->scratch);
+}
+
+/* memset touches every page now, so the run itself takes no page faults. */
+static void *alloc_touched(size_t bytes)
+{
+	void *p = malloc(bytes);
+
+	if (p)
+		memset(p, 1, bytes);
+	return p;
+}
+
+static int timing_alloc(struct timing_run *run)
+{
+	run->ev = alloc_touched(TIMING_EVENTS * sizeof(*run->ev));
+	run->samples = alloc_touched(TIMING_SAMPLES * sizeof(*run->samples));
+	run->scratch = alloc_touched(TIMING_EVENTS * sizeof(*run->scratch));
+	if (!run->ev || !run->samples || !run->scratch) {
+		perror("malloc");
+		return -1;
+	}
+	return 0;
+}
+
+static int timing_full(const struct timing_run *run)
+{
+	if (run->nev + EVENT_BUF <= TIMING_EVENTS &&
+	    run->nsamples < TIMING_SAMPLES)
+		return 0;
+	fprintf(stderr, "sensortest: timing memory full, ending the run early\n");
+	return 1;
+}
+
+/* Read waiting events into the run, noting when the read finished. */
+static int timing_read_events(struct gpiod_line_request *req,
+			      struct gpiod_edge_event_buffer *buf,
+			      struct timing_run *run)
+{
+	int n = gpiod_line_request_read_edge_events(req, buf, EVENT_BUF);
+	uint64_t now = mono_now_ns(); /* before anything else */
+
+	if (n < 0) {
+		perror("gpiod_line_request_read_edge_events");
+		return -1;
+	}
+	for (int i = 0; i < n; i++) {
+		struct gpiod_edge_event *ge =
+			gpiod_edge_event_buffer_get_event(buf, (unsigned long)i);
+
+		run->ev[run->nev++] = (struct t_event){
+			.ref_ns = gpiod_edge_event_get_timestamp_ns(ge),
+			.noticed_ns = now,
+			.seq = gpiod_edge_event_get_line_seqno(ge),
+			.rising = gpiod_edge_event_get_event_type(ge) ==
+				  GPIOD_EDGE_EVENT_RISING_EDGE,
+		};
+	}
+	return 0;
+}
+
+static int time_edges(struct gpiod_line_request *req,
+		      struct gpiod_edge_event_buffer *buf,
+		      struct timing_run *run)
+{
+	struct pollfd pfd = {
+		.fd = gpiod_line_request_get_fd(req),
+		.events = POLLIN,
+	};
+
+	while (!stop_requested && !timing_full(run)) {
+		int pr = poll(&pfd, 1, POLL_MS);
+
+		if (pr < 0 && errno != EINTR) {
+			perror("poll");
+			return -1;
+		}
+		if (pr <= 0)
+			continue;
+		if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+			fprintf(stderr, "poll: error on line request fd\n");
+			return -1;
+		}
+		if (timing_read_events(req, buf, run) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+/* The same fixed-rate loop and three-line read as watch_polling. */
+static int time_polling(struct gpiod_line_request *req,
+			struct gpiod_edge_event_buffer *buf,
+			struct timing_run *run, long interval_ms)
+{
+	unsigned int offsets[NUM_SENSORS];
+	enum gpiod_line_value vals[NUM_SENSORS];
+	uint64_t interval_ns = (uint64_t)interval_ms * 1000000ull;
+	uint64_t next = mono_now_ns();
+
+	for (size_t i = 0; i < NUM_SENSORS; i++)
+		offsets[i] = sensors[i].offset;
+
+	while (!stop_requested && !timing_full(run)) {
+		uint64_t now = mono_now_ns();
+		struct t_sample s;
+		int waiting;
+
+		next += interval_ns;
+		if (next < now)
+			next = now;
+		struct timespec ts = {
+			.tv_sec = (time_t)(next / 1000000000ull),
+			.tv_nsec = (long)(next % 1000000000ull),
+		};
+		int err = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts,
+					  NULL);
+
+		if (err == EINTR)
+			continue;
+		if (err) {
+			fprintf(stderr, "clock_nanosleep: %s\n", strerror(err));
+			return -1;
+		}
+
+		s.start_ns = mono_now_ns();
+		if (gpiod_line_request_get_values_subset(req, NUM_SENSORS,
+							 offsets, vals) < 0) {
+			perror("gpiod_line_request_get_values_subset");
+			return -1;
+		}
+		s.end_ns = mono_now_ns();
+		s.high = vals[TIMING_SENSOR] == GPIOD_LINE_VALUE_ACTIVE;
+		run->samples[run->nsamples++] = s;
+
+		/* Only now look for reference events; a 0 timeout never waits. */
+		waiting = gpiod_line_request_wait_edge_events(req, 0);
+		if (waiting < 0 && errno != EINTR) {
+			perror("gpiod_line_request_wait_edge_events");
+			return -1;
+		}
+		if (waiting > 0 && timing_read_events(req, buf, run) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+/* Classify the run, write every change to the CSV, and print the summary. */
+static int timing_report(struct timing_run *run, int polling, long interval_ms)
+{
+	size_t unreferenced = 0;
+	uint64_t max_gap = 0;
+	struct t_summary sum;
+	char wall[48];
+	char text[1024];
+	char line[LOG_LINE];
+	int len;
+
+	if (polling)
+		unreferenced = t_classify_polled(run->ev, run->nev,
+						 run->samples, run->nsamples);
+	else
+		t_classify_edges(run->ev, run->nev);
+	sum = t_summarize(run->ev, run->nev, run->scratch);
+	sum.unreferenced = unreferenced;
+	for (size_t j = 1; j < run->nsamples; j++) {
+		uint64_t gap = run->samples[j].start_ns -
+			       run->samples[j - 1].start_ns;
+
+		if (gap > max_gap)
+			max_gap = gap;
+	}
+
+	format_wall_time(wall, sizeof(wall));
+	len = snprintf(text, sizeof(text),
+		"# sensortest timing test, live beam_lo (GPIO17), ended %s\n"
+		"# mode=%s", wall, polling ? "polling" : "edge-events");
+	if (polling)
+		len += snprintf(text + len, sizeof(text) - (size_t)len,
+			" interval=%ldms checks=%zu longest_gap_ms=%.3f\n"
+			"# Linux edge recording was ON during this polling run, "
+			"only to provide reference times",
+			interval_ms, run->nsamples, (double)max_gap / 1e6);
+	len += snprintf(text + len, sizeof(text) - (size_t)len,
+		"\n# samples=%zu missed=%zu ambiguous=%zu boundary=%zu "
+		"lost_records=%zu unreferenced=%zu\n",
+		sum.count[T_OK], sum.count[T_MISSED], sum.count[T_AMBIGUOUS],
+		sum.count[T_BOUNDARY], sum.lost, sum.unreferenced);
+	if (sum.count[T_OK] > 0)
+		len += snprintf(text + len, sizeof(text) - (size_t)len,
+			"# latency_ms mean=%.3f median=%.3f p95=%.3f max=%.3f\n",
+			sum.mean_ns / 1e6, sum.median_ns / 1e6,
+			(double)sum.p95_ns / 1e6, (double)sum.max_ns / 1e6);
+	else
+		len += snprintf(text + len, sizeof(text) - (size_t)len,
+			"# no usable samples\n");
+
+	fputs(text, stdout);
+	if (write_all(log_fd, text, (size_t)len) < 0)
+		goto fail;
+	len = snprintf(line, sizeof(line),
+		       "seq,change,recorded_ns,noticed_ns,latency_ns,status\n");
+	if (write_all(log_fd, line, (size_t)len) < 0)
+		goto fail;
+	for (size_t i = 0; i < run->nev; i++) {
+		const struct t_event *e = &run->ev[i];
+
+		len = snprintf(line, sizeof(line), "%lu,%s,%llu,", e->seq,
+			       e->rising ? "clear" : "blocked",
+			       (unsigned long long)e->ref_ns);
+		if (e->noticed_ns)
+			len += snprintf(line + len, sizeof(line) - (size_t)len,
+					"%llu,%lld,",
+					(unsigned long long)e->noticed_ns,
+					(long long)e->noticed_ns -
+					(long long)e->ref_ns);
+		else
+			len += snprintf(line + len, sizeof(line) - (size_t)len,
+					",,");
+		len += snprintf(line + len, sizeof(line) - (size_t)len, "%s\n",
+				t_status_name(e->status));
+		if (write_all(log_fd, line, (size_t)len) < 0)
+			goto fail;
+	}
+	return sync_log();
+
+fail:
+	fprintf(stderr, "sensortest: write %s: %s\n", log_path,
+		strerror(errno));
+	return -1;
+}
+
+static int run_timing(struct gpiod_line_request *req, int polling,
+		      long interval_ms)
+{
+	struct timing_run run = { 0 };
+	struct gpiod_edge_event_buffer *buf =
+		gpiod_edge_event_buffer_new(EVENT_BUF);
+	int ret = -1;
+
+	if (!buf) {
+		perror("gpiod_edge_event_buffer_new");
+		return -1;
+	}
+	if (timing_alloc(&run) == 0 &&
+	    (polling ? time_polling(req, buf, &run, interval_ms)
+		     : time_edges(req, buf, &run)) == 0)
+		ret = timing_report(&run, polling, interval_ms);
+	timing_free(&run);
+	gpiod_edge_event_buffer_free(buf);
+	return ret;
+}
+
 /* Parse a -i value: a whole number of ms in 1..MAX. Returns it or -1. */
 static long parse_interval_ms(const char *arg)
 {
@@ -411,11 +708,13 @@ static void usage(const char *prog)
 {
 	fprintf(stderr,
 		"usage: %s [-p [-i ms]] [logfile]\n"
+		"       %s -t [-p [-i ms]] newfile.csv\n"
 		"  (default)  wait for GPIO edge events\n"
 		"  -p         poll GPIO levels instead of using edge events\n"
 		"  -i ms      polling interval, 1-%d ms (default %d; needs -p)\n"
+		"  -t         time how fast beam_lo changes are noticed\n"
 		"  logfile    append events here (default %s)\n",
-		prog, MAX_POLL_INTERVAL_MS, DEFAULT_POLL_INTERVAL_MS,
+		prog, prog, MAX_POLL_INTERVAL_MS, DEFAULT_POLL_INTERVAL_MS,
 		DEFAULT_LOG);
 }
 
@@ -429,6 +728,7 @@ int main(int argc, char **argv)
 	struct gpiod_edge_event_buffer *evbuf = NULL;
 	int levels[NUM_SENSORS];
 	int polling = 0;
+	int timing = 0;
 	int interval_given = 0;
 	long interval_ms = DEFAULT_POLL_INTERVAL_MS;
 	char mode_line[96];
@@ -436,10 +736,13 @@ int main(int argc, char **argv)
 	int ret = EXIT_FAILURE;
 
 	/* Parse everything before opening the log, so bad usage creates nothing. */
-	while ((opt = getopt(argc, argv, "pi:")) != -1) {
+	while ((opt = getopt(argc, argv, "pi:t")) != -1) {
 		switch (opt) {
 		case 'p':
 			polling = 1;
+			break;
+		case 't':
+			timing = 1;
 			break;
 		case 'i':
 			interval_ms = parse_interval_ms(optarg);
@@ -461,6 +764,12 @@ int main(int argc, char **argv)
 		usage(argv[0]);
 		return EXIT_FAILURE;
 	}
+	if (timing && argc - optind != 1) {
+		fprintf(stderr, "%s: -t needs the name of a new file\n",
+			argv[0]);
+		usage(argv[0]);
+		return EXIT_FAILURE;
+	}
 	if (argc - optind > 1) {
 		usage(argv[0]);
 		return EXIT_FAILURE;
@@ -475,9 +784,10 @@ int main(int argc, char **argv)
 	 * Append so earlier runs are kept. 0600: the event log reveals when
 	 * someone is home, so only the owner may read it. The mode applies
 	 * only when the file is created; an existing file keeps its mode.
+	 * A timing run must start a new file, so two runs never mix.
 	 */
-	log_fd = open(log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
-		      0600);
+	log_fd = open(log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC |
+		      (timing ? O_EXCL : 0), 0600);
 	if (log_fd < 0) {
 		fprintf(stderr, "sensortest: open %s: %s\n", log_path,
 			strerror(errno));
@@ -520,7 +830,7 @@ int main(int argc, char **argv)
 		perror("gpiod_line_config_new");
 		goto out;
 	}
-	if (add_sensor_lines(line_cfg, settings, !polling) < 0)
+	if (add_sensor_lines(line_cfg, settings, !polling, timing) < 0)
 		goto out;
 
 	req_cfg = gpiod_request_config_new();
@@ -529,10 +839,23 @@ int main(int argc, char **argv)
 		goto out;
 	}
 	gpiod_request_config_set_consumer(req_cfg, CONSUMER);
+	if (timing)
+		gpiod_request_config_set_event_buffer_size(req_cfg,
+							   TIMING_QUEUE);
 
 	req = gpiod_chip_request_lines(chip, req_cfg, line_cfg);
 	if (!req) {
 		perror("gpiod_chip_request_lines (line busy or no permission?)");
+		goto out;
+	}
+
+	if (timing) {
+		printf("sensortest: timing %s (%s). Ctrl+C to stop.\n",
+		       sensors[TIMING_SENSOR].name,
+		       polling ? "polling" : "edge events");
+		fflush(stdout);
+		if (run_timing(req, polling, interval_ms) == 0)
+			ret = EXIT_SUCCESS;
 		goto out;
 	}
 

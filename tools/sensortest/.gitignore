@@ -2,3 +2,4 @@ sensortest
 sensortest-asan
 polltest.log
 edgetest.log
+test_timing

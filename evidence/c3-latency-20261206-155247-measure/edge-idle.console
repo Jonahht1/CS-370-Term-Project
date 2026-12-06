@@ -1,0 +1,5 @@
+sensortest: timing beam_lo (edge events). Ctrl+C to stop.
+# sensortest timing test, live beam_lo (GPIO17), ended 2026-12-06 15:53:52.052
+# mode=edge-events
+# samples=120 missed=0 ambiguous=0 boundary=0 lost_records=0 unreferenced=0
+# latency_ms mean=0.026 median=0.027 p95=0.031 max=0.039

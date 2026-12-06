@@ -1,0 +1,8 @@
+date: 2026-12-06T15:52:47-07:00
+commit: d18b11810ff118f3c7280563d5a2b5fe9438f68c
+uncommitted:  M tools/sensortest/.gitignore; M tools/sensortest/Makefile; M tools/sensortest/sensortest.c;?? tools/sensortest/latency.sh;?? tools/sensortest/test_timing.c;?? tools/sensortest/timing.c;?? tools/sensortest/timing.h;
+sensortest sha256: 7c793b32c5ba993caa463fcc66a3ab25ce8088bb68df5450cc71070d6e953b50
+kernel: 6.18.50+rpt-rpi-2712, 4 CPUs
+cpu governor: ondemand
+seconds per run: 60
+load command: for ((i=0; i<$(nproc); i++)); do yes >/dev/null & done; wait
