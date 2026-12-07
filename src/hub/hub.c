@@ -3,13 +3,17 @@
  * sensor, receives their messages, puts readings in time order through
  * order.c (which runs the classifier), and is the only log writer.
  *
- *   hub [-w worker] [-l logfile] [-P ms] [-R secs]
+ *   hub [-w worker] [-l logfile] [-P ms] [-R secs] [-S KiB]
  *
  *   -w  worker program (default ../sensord/sensord)
  *   -l  log file, appended (default hub.log); mode 0600 since it shows
  *       when people are home
- *   -P  worker progress interval in ms, passed to each worker
+ *   -P  worker progress interval in ms, 1-1500 (default 200), passed to
+ *       each worker; at most half the 3 s stall timeout
  *   -R  health report interval in seconds, 1-3600 (default 900)
+ *   -S  rotate the log at this size in KiB, 1-1048576 (default 16384)
+ *   -F  warn when the log's file system has less than this many MB free,
+ *       0-1048576 (default 200; 0: never warn)
  *
  * Each worker gets its own socketpair(AF_UNIX, SOCK_SEQPACKET); every
  * descriptor the hub opens is close-on-exec, and the worker's end is
@@ -35,6 +39,22 @@
  * /proc/<pid>/status and /proc/<pid>/stat; a worker that is exiting shows
  * "?" instead.
  *
+ * STARTUP ERRORS (roadmap J3): a worker program that cannot be run is
+ * reported with the exec error (errno sent back on a close-on-exec pipe);
+ * worker ERROR codes are logged with what they mean and the GPIO; a HELLO
+ * whose pid or GPIO is not what the hub started is a protocol error.
+ * A non-fatal ERROR that repeats (same sensor, gen, code) within
+ * ERR_WINDOW_NS of the last one logged in full is counted, not logged;
+ * once the window ends, one "repeated N more times" line gives the count.
+ *
+ * LOG RETENTION (J3, DESIGN.md section 4): before a line would take the
+ * log past -S, the hub fsyncs it and renames it to the first free
+ * "<log>.N" (link(), which never replaces an existing file), then starts a
+ * new log, mode 0600, whose first line names the old one. Nothing is ever
+ * deleted or cut. If renaming fails the hub keeps writing to the same file.
+ * Each health report shows the free space (disk_free=) and adds a
+ * "low-disk" line while it is below -F: the hub warns, it never deletes.
+ *
  * SIGINT/SIGTERM: SIGTERM to every worker, collect their BYE and exit
  * (SIGKILL after 3 s), then a final ordering step with every worker down,
  * and a "hub stop" line. Exit status 0 after an orderly stop, 1 if the
@@ -53,6 +73,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -67,10 +89,18 @@
 #define REPORT_DEFAULT_S 900u          /* 15 min: well inside "hourly" */
 #define REPORT_MAX_S 3600u
 #define LOG_LINE 512
+#define P_MAX_MS 1500u                 /* half of ORD_DEFAULT_STALL_NS */
+#define LOG_LIMIT_DEFAULT_KIB 16384u   /* 16 MiB per log file */
+#define LOG_LIMIT_MAX_KIB 1048576u     /* 1 GiB */
+#define ERR_WINDOW_NS 1000000000ull    /* repeated ERRORs: one line per 1 s */
+#define LOW_DISK_DEFAULT_MB 200u
+#define LOW_DISK_MAX_MB 1048576u
 
 static const char *const names[CLS_NUM_SENSORS] = {
 	"beam_lo", "beam_hi", "door"
 };
+/* The line each worker must report in HELLO (CLAUDE.md hardware table). */
+static const unsigned gpios[CLS_NUM_SENSORS] = { 17, 22, 27 };
 
 struct slot {
 	pid_t pid;      /* 0 once reaped (or never started) */
@@ -89,6 +119,11 @@ struct slot {
 	uint64_t readings_rx;    /* readings logged for this sensor, all gens */
 	struct dm_msg progress;  /* current gen's latest PROGRESS counters */
 	uint64_t edges_base, lost_base, resyncs_base; /* earlier gens' totals */
+	/* repeated non-fatal ERRORs (J3): last one logged in full */
+	uint32_t err_gen;
+	unsigned err_code;     /* 0: no window open */
+	uint64_t err_at;       /* when it was logged */
+	unsigned err_repeats;  /* same error since, not logged yet */
 };
 
 static struct slot slots[CLS_NUM_SENSORS];
@@ -99,6 +134,10 @@ static volatile sig_atomic_t stop_requested;
 static int log_fd = -1;
 static int log_dirty, log_broken;
 static const char *log_path = "hub.log";
+static uint64_t log_size, log_limit;   /* bytes in the current file; -S */
+static unsigned next_rot = 1;          /* first <log>.N to try */
+static int exec_warned;                /* "cannot run" printed to stderr */
+static uint64_t low_disk_bytes;        /* -F */
 
 static void on_signal(int signo)
 {
@@ -117,28 +156,47 @@ static uint64_t mono_now(void)
 #define SEC(ns) (unsigned long long)((ns) / 1000000000ull), \
 		(unsigned long long)((ns) % 1000000000ull)
 
-/* One log line: wall time, hub monotonic time, then the text. */
-static void logf_(const char *fmt, ...)
+static void rotate_log(void);
+
+/* Format one line: wall time, hub monotonic time, then the text. */
+static int format_line(char *line, const char *fmt, va_list ap)
 {
-	char line[LOG_LINE], secs[32];
+	char secs[32];
 	struct timespec ts;
 	struct tm tm;
-	va_list ap;
 	int n;
 
 	clock_gettime(CLOCK_REALTIME, &ts);
 	localtime_r(&ts.tv_sec, &tm);
 	strftime(secs, sizeof(secs), "%Y-%m-%d %H:%M:%S", &tm);
-	n = snprintf(line, sizeof(line), "%s.%03ld [mono %llu.%09llu] ", secs,
+	n = snprintf(line, LOG_LINE, "%s.%03ld [mono %llu.%09llu] ", secs,
 		     ts.tv_nsec / 1000000L, SEC(mono_now()));
-	va_start(ap, fmt);
-	n += vsnprintf(line + n, sizeof(line) - (size_t)n - 1, fmt, ap);
-	va_end(ap);
+	n += vsnprintf(line + n, LOG_LINE - (size_t)n - 1, fmt, ap);
 	if (n > LOG_LINE - 2)
 		n = LOG_LINE - 2;
 	line[n++] = '\n';
+	return n;
+}
+
+static void logf_(const char *fmt, ...)
+{
+	char line[LOG_LINE];
+	va_list ap, again;
+	int n;
+
 	if (log_broken)
 		return;
+	va_start(ap, fmt);
+	va_copy(again, ap);
+	n = format_line(line, fmt, ap);
+	if (log_limit && log_size > 0 && log_size + (uint64_t)n > log_limit) {
+		rotate_log();
+		/* stamp it again: the new file's first line came after it */
+		n = format_line(line, fmt, again);
+	}
+	va_end(again);
+	va_end(ap);
+	log_size += (uint64_t)n;
 	for (const char *p = line; n > 0;) {
 		ssize_t w = write(log_fd, p, (size_t)n);
 
@@ -155,6 +213,73 @@ static void logf_(const char *fmt, ...)
 		n -= (int)w;
 	}
 	log_dirty = 1;
+}
+
+/* The directory holding the log ("." if the path has none). */
+static const char *log_dir(void)
+{
+	static char dir[4096];
+	const char *slash = strrchr(log_path, '/');
+
+	if (!slash)
+		snprintf(dir, sizeof(dir), ".");
+	else
+		snprintf(dir, sizeof(dir), "%.*s",
+			 slash == log_path ? 1 : (int)(slash - log_path),
+			 log_path);
+	return dir;
+}
+
+/* fsync the directory holding the log, so a rename survives power loss. */
+static void sync_log_dir(void)
+{
+	int fd;
+
+	if ((fd = open(log_dir(), O_RDONLY | O_CLOEXEC)) >= 0) {
+		fsync(fd);
+		close(fd);
+	}
+}
+
+/* Move the full log to the first free <log>.N and start a new one. Never
+ * replaces or deletes a file; on any error keep the current log open. */
+static void rotate_log(void)
+{
+	char old[4096];
+	int fd;
+
+	if (fsync(log_fd) < 0) /* everything up to here is on disk */
+		return;        /* sync_log() reports it */
+	for (;;) {
+		snprintf(old, sizeof(old), "%s.%u", log_path, next_rot);
+		if (link(log_path, old) == 0)
+			break;
+		if (errno != EEXIST || next_rot == UINT32_MAX) {
+			fprintf(stderr, "hub: rotate %s -> %s: %s; rotation "
+				"off, still writing to %s\n", log_path, old,
+				strerror(errno), log_path);
+			log_limit = 0;
+			return;
+		}
+		next_rot++;
+	}
+	next_rot++;
+	/* log_fd stays on the old file (now also named `old`) until the new
+	 * one exists, so a failure below loses no line. */
+	if (unlink(log_path) < 0 ||
+	    (fd = open(log_path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND |
+			O_CLOEXEC, 0600)) < 0) {
+		fprintf(stderr, "hub: rotate %s: %s; rotation off, still "
+			"writing to %s\n", log_path, strerror(errno), old);
+		log_limit = 0;
+		return;
+	}
+	close(log_fd);
+	log_fd = fd;
+	log_size = 0;
+	sync_log_dir();
+	logf_("log-continued from %s (rotated at %llu bytes)", old,
+	      (unsigned long long)log_limit);
 }
 
 static void sync_log(void)
@@ -186,6 +311,43 @@ static const char *kind_word(unsigned kind)
 	case DM_RESYNC:  return "resync";
 	}
 	return "?";
+}
+
+/* What a worker ERROR code means (enum dm_error in msg.h). */
+static const char *error_text(unsigned code)
+{
+	switch (code) {
+	case DM_ERR_GPIO_OPEN:
+		return "GPIO chip could not be opened";
+	case DM_ERR_GPIO_REQUEST:
+		return "line request refused: line busy (sensortest, gpiomon, "
+		       "or another hub running?) or no permission";
+	case DM_ERR_GPIO_READ:
+		return "reading the line failed";
+	case DM_ERR_STARTUP_UNSTABLE:
+		return "line kept changing at startup; initial state unknown";
+	case DM_ERR_EVENTS_LOST:
+		return "edge events lost (sequence gap or repeated edge)";
+	}
+	return "unknown error code";
+}
+
+/* Close a sensor's repeated-error window: log how many repeats were not
+ * logged in full (if any). `all`: close it even if it is still open. */
+static void flush_repeats(enum cls_sensor s, uint64_t now, int all)
+{
+	struct slot *sl = &slots[s];
+
+	if (!sl->err_code || (!all && now - sl->err_at < ERR_WINDOW_NS))
+		return;
+	if (sl->err_repeats)
+		logf_("worker-error %s gen=%u code=%u repeated %u more times "
+		      "in the last %llums: GPIO%u %s", names[s], sl->err_gen,
+		      sl->err_code, sl->err_repeats,
+		      (unsigned long long)((now - sl->err_at) / 1000000ull),
+		      gpios[s], error_text(sl->err_code));
+	sl->err_code = 0;
+	sl->err_repeats = 0;
 }
 
 /* ---- ordering module output -> log and actions ---- */
@@ -246,11 +408,35 @@ static void on_order(void *ctx, const struct ord_out *r)
 		      SEC(r->u.discarded.t_event_ns),
 		      ord_reason_name(r->u.discarded.reason));
 		break;
-	case ORD_OUT_WORKER_ERROR:
-		logf_("worker-error %s gen=%u code=%u%s", n, r->gen,
-		      r->u.error.code, r->u.error.fatal ? " fatal" : "");
+	case ORD_OUT_WORKER_ERROR: {
+		uint64_t now = mono_now();
+
+		if (r->sensor < CLS_NUM_SENSORS) {
+			struct slot *sl = &slots[r->sensor];
+
+			flush_repeats(r->sensor, now, 0); /* window over? */
+			if (!r->u.error.fatal && sl->err_code &&
+			    sl->err_code == r->u.error.code &&
+			    sl->err_gen == r->gen) {
+				sl->err_repeats++; /* counted, not logged */
+				break;
+			}
+			flush_repeats(r->sensor, now, 1); /* other error */
+			if (!r->u.error.fatal) {
+				sl->err_code = r->u.error.code;
+				sl->err_gen = r->gen;
+				sl->err_at = now;
+			}
+		}
+		logf_("worker-error %s gen=%u code=%u%s: GPIO%u %s", n, r->gen,
+		      r->u.error.code, r->u.error.fatal ? " fatal" : "",
+		      gpios[r->sensor < CLS_NUM_SENSORS ? r->sensor : 0],
+		      error_text(r->u.error.code));
 		break;
+	}
 	case ORD_OUT_WORKER_FAILED:
+		if (r->sensor < CLS_NUM_SENSORS)
+			flush_repeats(r->sensor, mono_now(), 1);
 		logf_("worker-%s %s gen=%u reason=%s unknown_from=%llu.%09llu "
 		      "kill=%s",
 		      r->u.failed.reason == ORD_R_BYE ? "stopped" : "failed",
@@ -305,7 +491,7 @@ static int start_worker(enum cls_sensor s, const char *worker,
 {
 	struct slot *sl = &slots[s];
 	char gen[16];
-	int sv[2];
+	int sv[2], ep[2], exec_err = 0;
 	uint64_t t_fork;
 
 	sl->gen++;
@@ -323,6 +509,14 @@ static int start_worker(enum cls_sensor s, const char *worker,
 		      sl->gen, strerror(errno));
 		return start_failed(sl);
 	}
+	/* exec error pipe: closed by a successful exec (CLOEXEC), or the
+	 * child writes errno into it before _exit(127). */
+	if (pipe(ep) < 0) {
+		ep[0] = ep[1] = -1;
+	} else {
+		fcntl(ep[0], F_SETFD, FD_CLOEXEC);
+		fcntl(ep[1], F_SETFD, FD_CLOEXEC);
+	}
 	t_fork = mono_now();
 	sl->pid = fork();
 	if (sl->pid < 0) {
@@ -331,21 +525,43 @@ static int start_worker(enum cls_sensor s, const char *worker,
 		sl->pid = 0;
 		close(sv[0]);
 		close(sv[1]);
+		if (ep[0] >= 0) {
+			close(ep[0]);
+			close(ep[1]);
+		}
 		return start_failed(sl);
 	}
 	if (sl->pid == 0) {
 		char *args[] = { (char *)worker, "-P", (char *)p_ms,
 				 (char *)names[s], gen, NULL };
+		int e;
 
 		/* Only fd 3 survives exec; everything else is CLOEXEC. */
-		if (sv[1] == 3 ? fcntl(3, F_SETFD, 0) < 0 : dup2(sv[1], 3) < 0)
+		if (ep[1] == 3 || (sv[1] == 3 ? fcntl(3, F_SETFD, 0) < 0 :
+				   dup2(sv[1], 3) < 0)) {
+			e = ep[1] == 3 ? EBADF : errno;
+		} else {
+			signal(SIGINT, SIG_DFL);
+			signal(SIGTERM, SIG_DFL);
+			execv(worker, args);
+			e = errno;
+		}
+		if (ep[1] >= 0 && write(ep[1], &e, sizeof(e)) < 0)
 			_exit(127);
-		signal(SIGINT, SIG_DFL);
-		signal(SIGTERM, SIG_DFL);
-		execv(worker, args);
 		_exit(127);
 	}
 	close(sv[1]);
+	if (ep[0] >= 0) {
+		ssize_t r;
+
+		close(ep[1]);
+		do /* returns at exec (EOF) or exec failure: milliseconds */
+			r = read(ep[0], &exec_err, sizeof(exec_err));
+		while (r < 0 && errno == EINTR);
+		if (r != (ssize_t)sizeof(exec_err))
+			exec_err = 0;
+		close(ep[0]);
+	}
 	sl->sock = sv[0];
 	sl->failed = sl->kill = 0;
 	sl->started_ns = t_fork;
@@ -362,6 +578,19 @@ static int start_worker(enum cls_sensor s, const char *worker,
 	}
 	logf_("worker-started %s gen=%u pid=%d", names[s], sl->gen,
 	      (int)sl->pid);
+	if (exec_err) {
+		/* It exits with status 127; the usual failure and restart
+		 * follow. Say why, once per attempt, and on stderr once. */
+		logf_("worker-exec-failed %s gen=%u: cannot run worker program "
+		      "%s: %s", names[s], sl->gen, worker, strerror(exec_err));
+		if (!exec_warned) {
+			fprintf(stderr, "hub: cannot run worker program %s: %s "
+				"(build it: make -C src/sensord sensord; or "
+				"pass -w); retrying with backoff, see %s\n",
+				worker, strerror(exec_err), log_path);
+			exec_warned = 1;
+		}
+	}
 	return 0;
 }
 
@@ -465,23 +694,39 @@ static void proc_usage(pid_t pid, char *rss, size_t rss_sz, char *cpu,
 	}
 }
 
+/* Free space (bytes available to us) on the log's file system, or -1. */
+static int64_t disk_free(void)
+{
+	struct statvfs v;
+
+	if (statvfs(log_dir(), &v) < 0)
+		return -1;
+	return (int64_t)((uint64_t)v.f_bavail * v.f_frsize);
+}
+
 static void health_report(void)
 {
 	uint64_t now = mono_now();
-	char rss[24], cpu[24];
+	char rss[24], cpu[24], disk[24];
 	unsigned up = 0, restarts = 0;
+	int64_t free_b = disk_free();
 
 	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
 		up += slots[s].pid > 0 && !slots[s].failed;
 		restarts += slots[s].restarts;
 	}
 	proc_usage(getpid(), rss, sizeof(rss), cpu, sizeof(cpu));
-	logf_("health hub uptime=%llus rss=%skB cpu=%sms workers_up=%u/%d "
-	      "restarts_total=%u episodes=%llu human=%llu pet=%llu brief=%llu "
+	if (free_b < 0)
+		snprintf(disk, sizeof(disk), "?");
+	else
+		snprintf(disk, sizeof(disk), "%lld",
+			 (long long)(free_b / 1000000));
+	logf_("health hub uptime=%llus rss=%skB cpu=%sms disk_free=%sMB "
+	      "workers_up=%u/%d restarts_total=%u episodes=%llu human=%llu pet=%llu brief=%llu "
 	      "uncertain=%llu degraded=%llu applied=%llu timing_faults=%llu "
 	      "invalidations=%llu discarded=%llu failures=%llu overflows=%llu",
 	      (unsigned long long)((now - t_start) / 1000000000ull), rss, cpu,
-	      up, CLS_NUM_SENSORS, restarts,
+	      disk, up, CLS_NUM_SENSORS, restarts,
 	      (unsigned long long)o.n.episodes,
 	      (unsigned long long)ep_by_class[CLS_HUMAN_SIZED],
 	      (unsigned long long)ep_by_class[CLS_PET_SIZED],
@@ -494,6 +739,12 @@ static void health_report(void)
 	      (unsigned long long)o.n.discarded,
 	      (unsigned long long)o.n.failures,
 	      (unsigned long long)o.n.overflows);
+	if (free_b >= 0 && (uint64_t)free_b < low_disk_bytes)
+		logf_("low-disk %lldMB free for %s, below the %lluMB warning "
+		      "level; the hub never deletes logs: move or delete old "
+		      "%s.N files by hand", (long long)(free_b / 1000000),
+		      log_path, (unsigned long long)(low_disk_bytes / 1000000),
+		      log_path);
 	for (int s = 0; s < CLS_NUM_SENSORS; s++) {
 		const struct slot *sl = &slots[s];
 		char age[32];
@@ -568,6 +819,17 @@ static void drain(enum cls_sensor s)
 			m.gen = sl->gen;
 		} else {
 			memcpy(&m, buf, sizeof(m));
+			if (m.type == DM_HELLO && m.gen == sl->gen &&
+			    (m.pid != (uint32_t)sl->pid || m.gpio != gpios[s])) {
+				/* Not the process or line the hub started:
+				 * the ordering module's protocol-error
+				 * policy (drop the worker) applies. */
+				logf_("hello-mismatch %s gen=%u: pid=%u gpio=%u, "
+				      "expected pid=%d gpio=%u", names[s],
+				      sl->gen, m.pid, m.gpio, (int)sl->pid,
+				      gpios[s]);
+				m.version = 0;
+			}
 			log_reading(s, &m, rx);
 			if (m.type == DM_PROGRESS && m.sensor == s &&
 			    m.gen == sl->gen) {
@@ -636,39 +898,75 @@ static int step(void)
 static void usage(const char *prog)
 {
 	fprintf(stderr, "usage: %s [-w worker] [-l logfile] [-P ms] "
-		"[-R secs]\n", prog);
+		"[-R secs] [-S KiB] [-F MB]\n", prog);
+}
+
+/* A whole decimal number in [lo, hi] (digits only); 0 if not. */
+static unsigned long parse_range(const char *arg, unsigned long lo,
+				 unsigned long hi)
+{
+	char *end;
+	unsigned long v;
+
+	if (*arg < '0' || *arg > '9')
+		return 0;
+	errno = 0;
+	v = strtoul(arg, &end, 10);
+	return errno || *end || v < lo || v > hi ? 0 : v;
 }
 
 int main(int argc, char **argv)
 {
-	const char *worker = "../sensord/sensord", *p_ms = "200";
+	const char *worker = "../sensord/sensord";
+	char p_ms[24] = "200"; /* fits any unsigned long */
 	unsigned report_s = REPORT_DEFAULT_S;
+	unsigned long v, limit_kib = LOG_LIMIT_DEFAULT_KIB;
+	unsigned long low_mb = LOW_DISK_DEFAULT_MB;
+	struct stat st;
 	struct cls_config ccfg;
 	struct ord_config ocfg;
 	struct sigaction sa;
 	uint64_t deadline, next_report;
-	char *end;
 	int opt;
 
-	while ((opt = getopt(argc, argv, "w:l:P:R:")) != -1) {
+	while ((opt = getopt(argc, argv, "w:l:P:R:S:F:")) != -1) {
 		switch (opt) {
 		case 'w': worker = optarg; break;
 		case 'l': log_path = optarg; break;
-		case 'P': p_ms = optarg; break;
-		case 'R': {
-			unsigned long v;
-
-			errno = 0;
-			v = strtoul(optarg, &end, 10);
-			if (errno || end == optarg || *end || v < 1 ||
-			    v > REPORT_MAX_S) {
+		case 'P':
+			if (!(v = parse_range(optarg, 1, P_MAX_MS))) {
+				fprintf(stderr, "hub: -P must be 1-%u ms (at most "
+					"half the 3000 ms stall timeout)\n",
+					P_MAX_MS);
+				return 2;
+			}
+			snprintf(p_ms, sizeof(p_ms), "%lu", v);
+			break;
+		case 'R':
+			if (!(v = parse_range(optarg, 1, REPORT_MAX_S))) {
 				fprintf(stderr, "hub: -R must be 1-%u seconds\n",
 					REPORT_MAX_S);
 				return 2;
 			}
 			report_s = (unsigned)v;
 			break;
-		}
+		case 'S':
+			if (!(v = parse_range(optarg, 1, LOG_LIMIT_MAX_KIB))) {
+				fprintf(stderr, "hub: -S must be 1-%u KiB\n",
+					LOG_LIMIT_MAX_KIB);
+				return 2;
+			}
+			limit_kib = v;
+			break;
+		case 'F': /* 0 is allowed: never warn */
+			if (strcmp(optarg, "0") != 0 &&
+			    !(v = parse_range(optarg, 1, LOW_DISK_MAX_MB))) {
+				fprintf(stderr, "hub: -F must be 0-%u MB\n",
+					LOW_DISK_MAX_MB);
+				return 2;
+			}
+			low_mb = strcmp(optarg, "0") == 0 ? 0 : v;
+			break;
 		default: usage(argv[0]); return 2;
 		}
 	}
@@ -683,6 +981,9 @@ int main(int argc, char **argv)
 			strerror(errno));
 		return 1;
 	}
+	log_size = fstat(log_fd, &st) == 0 ? (uint64_t)st.st_size : 0;
+	log_limit = (uint64_t)limit_kib * 1024u;
+	low_disk_bytes = (uint64_t)low_mb * 1000000u;
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_signal;
 	sigemptyset(&sa.sa_mask);
@@ -698,8 +999,9 @@ int main(int argc, char **argv)
 
 	t_start = mono_now();
 	logf_("hub start pid=%d worker=%s progress=%sms health=%us "
-	      "(classifier thresholds uncalibrated)", (int)getpid(), worker,
-	      p_ms, report_s);
+	      "log_limit=%luKiB low_disk=%luMB (classifier thresholds "
+	      "uncalibrated)", (int)getpid(), worker, p_ms, report_s,
+	      limit_kib, low_mb);
 	for (int s = 0; s < CLS_NUM_SENSORS; s++)
 		start_worker((enum cls_sensor)s, worker, p_ms);
 	sync_log();
@@ -711,6 +1013,8 @@ int main(int argc, char **argv)
 		step();
 		if (!stop_requested)
 			supervise(worker, p_ms);
+		for (int s = 0; s < CLS_NUM_SENSORS; s++)
+			flush_repeats((enum cls_sensor)s, mono_now(), 0);
 		if (!stop_requested && mono_now() >= next_report) {
 			health_report();
 			/* from now, not from the due time: no burst of
@@ -748,6 +1052,8 @@ int main(int argc, char **argv)
 		slots[s].sock = -1;
 	}
 	ord_check(&o, mono_now()); /* every worker down: finish in order */
+	for (int s = 0; s < CLS_NUM_SENSORS; s++)
+		flush_repeats((enum cls_sensor)s, mono_now(), 1);
 	logf_("hub stop: episodes=%llu readings_applied=%llu "
 	      "timing_faults=%llu invalidations=%llu discarded=%llu "
 	      "worker_stops_and_failures=%llu restarts=%u",

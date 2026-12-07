@@ -42,6 +42,8 @@ static int checks, failures;
 
 static const char *hub_bin, *sim_bin;
 static const char *report_s = "3600"; /* -R for the hub under test */
+static const char *limit_kib = "16384"; /* -S for the hub under test */
+static const char *low_mb = "200";      /* -F for the hub under test */
 static char dir[64], log_path[128];
 static int fifo[3] = { -1, -1, -1 };
 static pid_t hub_pid;
@@ -134,7 +136,8 @@ static void start_hub(const char *worker)
 	hub_pid = fork();
 	if (hub_pid == 0) {
 		execl(hub_bin, hub_bin, "-w", worker, "-l", log_path, "-P", "50",
-		      "-R", report_s, (char *)NULL);
+		      "-R", report_s, "-S", limit_kib, "-F", low_mb,
+		      (char *)NULL);
 		_exit(127);
 	}
 	CHECK(hub_pid > 0);
@@ -419,25 +422,316 @@ static void test_health_reports(void)
 }
 
 /* Bad -R values are refused before anything starts. */
+/* Run the hub with one bad option value; it must exit 2 before starting
+ * anything, with one line on stderr naming the option. */
+static void refuses(const char *opt, const char *val)
+{
+	char errpath[128], msg[256] = "";
+	int status, fd;
+	pid_t p;
+	ssize_t n;
+
+	snprintf(errpath, sizeof(errpath), "%s/stderr.txt", dir);
+	unlink(log_path);
+	p = fork();
+	if (p == 0) {
+		int e = open(errpath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+
+		dup2(e, 2);
+		execl(hub_bin, hub_bin, "-w", sim_bin, "-l", log_path, opt, val,
+		      (char *)NULL);
+		_exit(127);
+	}
+	CHECK(p > 0 && waitpid(p, &status, 0) == p);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 2);
+	fd = open(errpath, O_RDONLY);
+	n = fd < 0 ? 0 : read(fd, msg, sizeof(msg) - 1);
+	if (fd >= 0)
+		close(fd);
+	msg[n > 0 ? n : 0] = '\0';
+	CHECK(strncmp(msg, "hub: ", 5) == 0 && strstr(msg, opt) != NULL &&
+	      strchr(msg, '\n') == msg + strlen(msg) - 1); /* one line */
+	CHECK(access(log_path, F_OK) != 0); /* nothing started, no log */
+	unlink(errpath);
+}
+
 static void test_bad_report_interval(void)
 {
 	const char *bad[] = { "0", "3601", "abc", "5x", "" };
 
-	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
-		int status;
-		pid_t p = fork();
+	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+		refuses("-R", bad[i]);
+}
 
-		if (p == 0) {
-			int devnull = open("/dev/null", O_WRONLY);
+/* J3: a bad -P used to reach every worker, which then exited with status
+ * 2; now the hub refuses it. 1501+ is refused because the workers would
+ * be declared stalled (3 s) between progress messages. */
+static void test_bad_progress_interval(void)
+{
+	const char *bad[] = { "0", "1501", "60000", "abc", "5x", "+5", " 5",
+			      "-1", "" };
 
-			dup2(devnull, 2);
-			execl(hub_bin, hub_bin, "-w", sim_bin, "-l", log_path,
-			      "-R", bad[i], (char *)NULL);
-			_exit(127);
-		}
-		CHECK(p > 0 && waitpid(p, &status, 0) == p);
-		CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 2);
+	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+		refuses("-P", bad[i]);
+	refuses("-S", "0");
+	refuses("-S", "1048577");
+	refuses("-F", "1048577");
+	refuses("-F", "abc");
+}
+
+/* One lost-edge report on beam_lo: blocked, clear, then clear again (the
+ * opposite edge is "missing"), in ONE write so the worker reads them in
+ * one batch. The RESYNC that follows is stamped at the clear edge just
+ * before it, which the worker has not promised past yet. (A repeat right
+ * after a quiet period would be stamped at an older edge, behind the
+ * promise: a timing fault that drops the worker; see DESIGN.md J3.) */
+static void lost_edge_burst(void)
+{
+	struct fake_event fe[3];
+	uint64_t t = now_ns();
+
+	memset(fe, 0, sizeof(fe));
+	for (int i = 0; i < 3; i++) {
+		fe[i].ts_ns = t + (uint64_t)i * 1000;
+		fe[i].rising = i > 0;
 	}
+	CHECK(write(fifo[0], fe, sizeof(fe)) == (ssize_t)sizeof(fe));
+}
+
+/*
+ * J3: a non-fatal ERROR repeated within 1 s is logged once in full, then
+ * counted. SIMULATED: 10 bursts on beam_lo, each making the worker report
+ * lost events (code 5). Expected: one full line, then one "repeated 9 more
+ * times" line about 1 s later; after that window the next one is logged
+ * in full again. The counts must add up to the worker's own lost-edge
+ * total in the final health report.
+ */
+static void test_repeated_errors(void)
+{
+	const char *full = "worker-error beam_lo gen=1 code=5: GPIO17 edge "
+			   "events lost";
+
+	start_hub(sim_bin);
+	CHECK(wait_for(" initial ", 3, 3000));
+	for (int i = 0; i < 10; i++) {
+		lost_edge_burst();
+		msleep(20);
+	}
+	CHECK(wait_for(full, 1, 3000));
+	CHECK(wait_for("worker-error beam_lo gen=1 code=5 repeated 9 more "
+		       "times in the last ", 1, 3000));
+	CHECK(count(full) == 1);
+	msleep(300); /* window closed: the next one is logged in full */
+	lost_edge_burst();
+	CHECK(wait_for(full, 2, 3000));
+	CHECK(stop_hub() == 0);
+	CHECK(count(" more times in the last ") == 1);
+	CHECK(strstr(last_line("health beam_lo "), " lost=11 ") != NULL);
+	CHECK(count("worker-failed beam_lo") == 0); /* not fatal */
+	CHECK(count("timing-fault ") == 0);
+}
+
+/* J3: free space is in every hub report, and below -F a low-disk line
+ * says so (never deleting anything). -F 1048576 (1 TB) forces it. */
+static void test_low_disk(void)
+{
+	const char *l;
+
+	report_s = "1";
+	low_mb = "1048576";
+	start_hub(sim_bin);
+	CHECK(wait_for("low-disk ", 1, 4000));
+	CHECK(stop_hub() == 0);
+	report_s = "3600";
+	low_mb = "200";
+	l = last_line("health hub ");
+	CHECK(strstr(l, " disk_free=") != NULL &&
+	      strstr(l, " disk_free=?") == NULL);
+	CHECK(strstr(last_line("low-disk "), "below the 1048576MB warning "
+		     "level; the hub never deletes logs") != NULL);
+	CHECK(count("low-disk ") == count("health hub ")); /* each report */
+}
+
+/* J3: a busy GPIO line is logged with its meaning, not just code=2.
+ * SIMULATED: SENSORD_FAKE_FAIL=open makes line_open() fail as if busy. */
+static void test_busy_line(void)
+{
+	setenv("SENSORD_FAKE_FAIL", "open", 1);
+	start_hub(sim_bin);
+	CHECK(wait_for("worker-error beam_lo gen=1 code=2 fatal: GPIO17 line "
+		       "request refused: line busy", 1, 3000));
+	CHECK(wait_for("worker-error beam_hi gen=1 code=2 fatal: GPIO22 line "
+		       "request refused: line busy", 1, 3000));
+	CHECK(wait_for("worker-error door gen=1 code=2 fatal: GPIO27 line "
+		       "request refused: line busy", 1, 3000));
+	CHECK(wait_for("reason=fatal-error", 3, 3000));
+	CHECK(stop_hub() == 0);
+	unsetenv("SENSORD_FAKE_FAIL");
+	/* every worker-error line names its meaning */
+	CHECK(count("worker-error ") == count(" line request refused: "));
+}
+
+/* J3: a HELLO from a process other than the one the hub started (here a
+ * shell that runs the worker as its child instead of exec'ing it) is a
+ * protocol error: logged with both pids, and the worker is dropped. */
+static void test_hello_mismatch(void)
+{
+	char script[128], want[96];
+	FILE *f;
+
+	snprintf(script, sizeof(script), "%s/wrap-worker.sh", dir);
+	f = fopen(script, "w");
+	CHECK(f != NULL);
+	if (!f)
+		return;
+	fprintf(f, "#!/bin/sh\n%s \"$@\"\n", sim_bin); /* no exec */
+	fclose(f);
+	chmod(script, 0700);
+	start_hub(script);
+	CHECK(wait_for("hello-mismatch ", 3, 3000));
+	CHECK(wait_for("reason=protocol", 3, 3000));
+	snprintf(want, sizeof(want), "hello-mismatch beam_lo gen=1: pid=");
+	CHECK(count(want) == 1);
+	snprintf(want, sizeof(want), "gpio=17, expected pid=%d gpio=17",
+		 (int)worker_pid("beam_lo", 1));
+	CHECK(count(want) == 1);
+	CHECK(stop_hub() == 0);
+	CHECK(count(" initial ") == 0); /* dropped at HELLO, before INITIAL */
+	unlink(script);
+}
+
+/* Read a whole file into a malloc'd string (NULL if missing). */
+static char *slurp(const char *path, off_t *size)
+{
+	struct stat st;
+	char *buf;
+	int fd = open(path, O_RDONLY);
+
+	if (fd < 0)
+		return NULL;
+	if (fstat(fd, &st) < 0 || !(buf = malloc((size_t)st.st_size + 1))) {
+		close(fd);
+		return NULL;
+	}
+	if (read(fd, buf, (size_t)st.st_size) != st.st_size)
+		st.st_size = 0;
+	buf[st.st_size] = '\0';
+	*size = st.st_size;
+	close(fd);
+	return buf;
+}
+
+/* "[mono S.N]" of a log line, as nanoseconds. */
+static uint64_t line_mono(const char *line)
+{
+	unsigned long long sec, ns;
+	const char *p = strstr(line, "[mono ");
+
+	return p && sscanf(p, "[mono %llu.%llu]", &sec, &ns) == 2 ?
+		sec * 1000000000ull + ns : 0;
+}
+
+/*
+ * J3 log retention: with -S 2 (2 KiB) and a report every second the log
+ * rotates several times. The rotated files and the live log, read in
+ * order, must hold every line exactly once and in order: each health
+ * report complete (no line lost at a boundary), timestamps never going
+ * back, no line repeated, each file within the limit (plus at most one
+ * line), every file 0600, and each new file starting with a line naming
+ * the one before it.
+ */
+static void test_log_rotation(void)
+{
+	char path[160], want[200];
+	char *all = NULL;
+	size_t all_len = 0;
+	int files = 0, reports = 0, sensor_lines = 0, dup = 0, back = 0;
+	uint64_t last = 0;
+
+	report_s = "1";
+	limit_kib = "2";
+	start_hub(sim_bin);
+	CHECK(wait_for(" initial ", 3, 3000));
+	for (int i = 0; i < 4; i++) { /* a few readings and an episode */
+		inject(0, now_ns(), 0);
+		msleep(60);
+		inject(0, now_ns(), 1);
+		msleep(60);
+	}
+	msleep(5500);
+	CHECK(stop_hub() == 0);
+	report_s = "3600";
+	limit_kib = "16384";
+
+	for (int k = 1;; k++) { /* rotated files, then the live log */
+		struct stat st;
+		off_t size = 0;
+		char *text;
+
+		snprintf(path, sizeof(path), "%s.%d", log_path, k);
+		if (stat(path, &st) < 0) {
+			snprintf(path, sizeof(path), "%s", log_path);
+			if (stat(path, &st) < 0)
+				break;
+			k = -1; /* last one */
+		}
+		files++;
+		CHECK((st.st_mode & 0777) == 0600);
+		CHECK(st.st_size <= 2048);
+		text = slurp(path, &size);
+		CHECK(text != NULL);
+		if (!text)
+			break;
+		if (files > 1) { /* first line names the previous file */
+			snprintf(want, sizeof(want), "log-continued from %s.%d ",
+				 log_path, files - 1);
+			CHECK(strstr(text, want) != NULL &&
+			      strstr(text, want) < strchr(text, '\n'));
+		}
+		all = realloc(all, all_len + (size_t)size + 1);
+		memcpy(all + all_len, text, (size_t)size + 1);
+		all_len += (size_t)size;
+		free(text);
+		if (k < 0)
+			break;
+		unlink(path);
+	}
+	CHECK(files >= 3);
+	CHECK(all != NULL);
+	if (!all)
+		return;
+	CHECK(strncmp(strchr(all, ']') + 2, "hub start ", 10) == 0);
+	for (char *l = all, *nl; *l; l = nl + 1) {
+		if (!(nl = strchr(l, '\n')))
+			break;
+		*nl = '\0';
+		reports += strstr(l, "] health hub ") != NULL;
+		sensor_lines += strstr(l, "] health beam_lo ") != NULL ||
+				strstr(l, "] health beam_hi ") != NULL ||
+				strstr(l, "] health door ") != NULL;
+		back += line_mono(l) < last;
+		last = line_mono(l);
+		/* a repeated line would repeat its timestamp too */
+		if (nl > l && strstr(all, l) != l)
+			dup++;
+		if (!nl[1])
+			CHECK(strstr(l, "] hub stop: ") != NULL); /* last line */
+		*nl = '\n';
+	}
+	CHECK(reports >= 5);
+	CHECK(sensor_lines == 3 * reports);
+	CHECK(back == 0);
+	CHECK(dup == 0);
+	CHECK(strstr(all, "] reading beam_lo gen=1 seq=") != NULL);
+	{
+		int readings = 0;
+
+		for (const char *p = all; (p = strstr(p, "] reading beam_lo "));
+		     p++)
+			readings++;
+		CHECK(readings == 1 + 8); /* initial + 8 injected edges */
+	}
+	free(all);
 }
 
 /* Whether `text` appears in the log after the "hub stopping" line. */
@@ -458,6 +752,10 @@ static void test_start_failure(void)
 {
 	start_hub("/nonexistent/sensord");
 	CHECK(wait_for(" status=127", 3, 3000));
+	/* J3: the reason, not just status 127 */
+	CHECK(count("worker-exec-failed beam_lo gen=1: cannot run worker "
+		    "program /nonexistent/sensord: No such file or directory")
+	      == 1);
 	CHECK(wait_for("worker-failed ", 3, 3000));
 	CHECK(wait_for("restart-scheduled beam_lo after gen=3 backoff=2000ms",
 		       1, 6000));
@@ -468,6 +766,7 @@ static void test_start_failure(void)
 	CHECK(count("worker-started beam_lo ") == 3); /* no tight loop */
 	CHECK(stop_hub() == 0); /* inside the 2 s wait */
 	CHECK(count("restart of beam_lo cancelled: hub stopping") == 1);
+	CHECK(count("worker-exec-failed ") == count(" status=127"));
 	CHECK(!after_stopping("worker-started "));
 	CHECK(count("hub stop:") == 1);
 }
@@ -488,6 +787,14 @@ int main(int argc, char **argv)
 		{ "health reports: counts, restart, final report",
 		  test_health_reports },
 		{ "bad -R value refused", test_bad_report_interval },
+		{ "bad -P and -S values refused", test_bad_progress_interval },
+		{ "busy GPIO line named in the log", test_busy_line },
+		{ "repeated errors logged once, then counted",
+		  test_repeated_errors },
+		{ "free disk space reported, low-disk warning", test_low_disk },
+		{ "HELLO from the wrong process dropped", test_hello_mismatch },
+		{ "log rotation keeps every line once, in order",
+		  test_log_rotation },
 	};
 
 	if (argc != 3) {

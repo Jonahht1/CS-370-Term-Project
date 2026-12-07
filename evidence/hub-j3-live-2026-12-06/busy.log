@@ -1,0 +1,45 @@
+2026-12-06 23:52:29.819 [mono 23094.904573473] hub start pid=6162 worker=../sensord/sensord progress=200ms health=900s log_limit=16384KiB (classifier thresholds uncalibrated)
+2026-12-06 23:52:29.819 [mono 23094.904947343] worker-started beam_lo gen=1 pid=6164
+2026-12-06 23:52:29.820 [mono 23094.905320862] worker-started beam_hi gen=1 pid=6165
+2026-12-06 23:52:29.820 [mono 23094.905831399] worker-started door gen=1 pid=6166
+2026-12-06 23:52:29.825 [mono 23094.910642510] worker-error beam_hi gen=1 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+2026-12-06 23:52:29.825 [mono 23094.910656288] worker-failed beam_hi gen=1 reason=fatal-error unknown_from=23094.904972992 kill=no
+2026-12-06 23:52:29.825 [mono 23094.910677603] worker-exit beam_hi gen=1 pid=6165 status=1
+2026-12-06 23:52:29.831 [mono 23094.916964399] restart-scheduled beam_hi after gen=1 backoff=500ms
+2026-12-06 23:52:29.838 [mono 23094.924066955] reading beam_lo gen=1 seq=1 initial blocked t=23094.905712436 rx=23094.924065603
+2026-12-06 23:52:29.838 [mono 23094.924079843] unavailable beam_hi gen=1: classifier sees it as unknown from t=23094.904972992
+2026-12-06 23:52:29.839 [mono 23094.924085195] reading door gen=1 seq=1 initial open t=23094.906243862 rx=23094.924084677
+2026-12-06 23:52:30.431 [mono 23095.516847899] worker-started beam_hi gen=2 pid=6168
+2026-12-06 23:52:30.431 [mono 23095.516877843] restarted beam_hi gen=1->2 pid=6168 restarts=1
+2026-12-06 23:52:30.439 [mono 23095.524135491] worker-error beam_hi gen=2 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+2026-12-06 23:52:30.439 [mono 23095.524152362] worker-failed beam_hi gen=2 reason=fatal-error unknown_from=23095.516464806 kill=no
+2026-12-06 23:52:30.439 [mono 23095.524179584] worker-exit beam_hi gen=2 pid=6168 status=1
+2026-12-06 23:52:30.445 [mono 23095.530448251] restart-scheduled beam_hi after gen=2 backoff=1000ms
+2026-12-06 23:52:30.632 [mono 23095.717191843] unavailable beam_hi gen=2: classifier sees it as unknown from t=23095.516464806
+2026-12-06 23:52:31.533 [mono 23096.618518768] worker-started beam_hi gen=3 pid=6169
+2026-12-06 23:52:31.533 [mono 23096.618541565] restarted beam_hi gen=2->3 pid=6169 restarts=2
+2026-12-06 23:52:31.540 [mono 23096.625772324] worker-error beam_hi gen=3 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+2026-12-06 23:52:31.540 [mono 23096.625789842] worker-failed beam_hi gen=3 reason=fatal-error unknown_from=23096.618164379 kill=no
+2026-12-06 23:52:31.540 [mono 23096.625810509] worker-exit beam_hi gen=3 pid=6169 status=1
+2026-12-06 23:52:31.546 [mono 23096.631752583] restart-scheduled beam_hi after gen=3 backoff=2000ms
+2026-12-06 23:52:31.633 [mono 23096.718255120] unavailable beam_hi gen=3: classifier sees it as unknown from t=23096.618164379
+2026-12-06 23:52:33.635 [mono 23098.720272693] worker-started beam_hi gen=4 pid=6170
+2026-12-06 23:52:33.635 [mono 23098.720303786] restarted beam_hi gen=3->4 pid=6170 restarts=3
+2026-12-06 23:52:33.640 [mono 23098.725745137] worker-error beam_hi gen=4 code=2 fatal: GPIO22 line request refused: line busy (sensortest, gpiomon, or another hub running?) or no permission
+2026-12-06 23:52:33.640 [mono 23098.725762563] worker-failed beam_hi gen=4 reason=fatal-error unknown_from=23098.719891212 kill=no
+2026-12-06 23:52:33.640 [mono 23098.725786119] worker-exit beam_hi gen=4 pid=6170 status=1
+2026-12-06 23:52:33.645 [mono 23098.730416989] restart-scheduled beam_hi after gen=4 backoff=4000ms
+2026-12-06 23:52:33.819 [mono 23098.904902730] health hub uptime=4s rss=1616kB cpu=0ms workers_up=2/3 restarts_total=3 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=5 timing_faults=0 invalidations=0 discarded=0 failures=4 overflows=0
+2026-12-06 23:52:33.819 [mono 23098.904960045] health beam_lo up gen=1 pid=6164 restart_count=0 progress_age=184ms rss=1584kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:52:33.819 [mono 23098.904966397] health beam_hi down gen=4 pid=0 restart_count=3 progress_age=none rss=-kB cpu=-ms readings=0 edges=0 lost=0 resyncs=0
+2026-12-06 23:52:33.819 [mono 23098.905013415] health door up gen=1 pid=6166 restart_count=0 progress_age=179ms rss=1600kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:52:33.819 [mono 23098.905017230] hub stopping: SIGTERM to workers
+2026-12-06 23:52:33.819 [mono 23098.905024545] restart of beam_hi cancelled: hub stopping
+2026-12-06 23:52:33.819 [mono 23098.905055471] worker-stopped beam_lo gen=1 reason=bye unknown_from=23098.709858841 kill=no
+2026-12-06 23:52:33.819 [mono 23098.905060026] unavailable beam_lo gen=1: classifier sees it as unknown from t=23098.709858841
+2026-12-06 23:52:33.825 [mono 23098.910348952] worker-stopped door gen=1 reason=bye unknown_from=23098.710366249 kill=no
+2026-12-06 23:52:33.825 [mono 23098.910380545] worker-exit beam_lo gen=1 pid=6164 status=0
+2026-12-06 23:52:33.825 [mono 23098.910392767] worker-exit door gen=1 pid=6166 status=0
+2026-12-06 23:52:33.825 [mono 23098.910397786] unavailable door gen=1: classifier sees it as unknown from t=23098.710366249
+2026-12-06 23:52:33.825 [mono 23098.910401341] unavailable beam_hi gen=4: classifier sees it as unknown from t=23098.719891212
+2026-12-06 23:52:33.830 [mono 23098.915114526] hub stop: episodes=0 readings_applied=8 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=6 restarts=3

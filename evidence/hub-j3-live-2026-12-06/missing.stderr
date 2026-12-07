@@ -1,0 +1,1 @@
+hub: cannot run worker program ./no-such-worker: No such file or directory (build it: make -C src/sensord sensord; or pass -w); retrying with backoff, see /root/j3-live/missing.log

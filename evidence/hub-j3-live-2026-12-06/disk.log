@@ -1,0 +1,38 @@
+2026-12-07 00:01:21.490 [mono 23626.575236786] hub start pid=7052 worker=../sensord/sensord progress=200ms health=1s log_limit=16384KiB low_disk=1048576MB (classifier thresholds uncalibrated)
+2026-12-07 00:01:21.490 [mono 23626.575624397] worker-started beam_lo gen=1 pid=7054
+2026-12-07 00:01:21.490 [mono 23626.575959378] worker-started beam_hi gen=1 pid=7055
+2026-12-07 00:01:21.491 [mono 23626.576414841] worker-started door gen=1 pid=7056
+2026-12-07 00:01:21.507 [mono 23626.592236619] reading beam_lo gen=1 seq=1 initial blocked t=23626.576276397 rx=23626.592234304
+2026-12-07 00:01:21.507 [mono 23626.592257545] reading beam_hi gen=1 seq=1 initial blocked t=23626.576650415 rx=23626.592256878
+2026-12-07 00:01:21.507 [mono 23626.592265175] reading door gen=1 seq=1 initial open t=23626.576819527 rx=23626.592264693
+2026-12-07 00:01:22.502 [mono 23627.587540082] health hub uptime=1s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-07 00:01:22.502 [mono 23627.587560452] low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+2026-12-07 00:01:22.502 [mono 23627.587607656] health beam_lo up gen=1 pid=7054 restart_count=0 progress_age=0ms rss=1600kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:22.502 [mono 23627.587651637] health beam_hi up gen=1 pid=7055 restart_count=0 progress_age=199ms rss=1584kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:22.502 [mono 23627.587693748] health door up gen=1 pid=7056 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:23.503 [mono 23628.588565229] health hub uptime=2s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-07 00:01:23.503 [mono 23628.588582933] low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+2026-12-07 00:01:23.503 [mono 23628.588619266] health beam_lo up gen=1 pid=7054 restart_count=0 progress_age=0ms rss=1600kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:23.503 [mono 23628.588653229] health beam_hi up gen=1 pid=7055 restart_count=0 progress_age=0ms rss=1584kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:23.503 [mono 23628.588687044] health door up gen=1 pid=7056 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.504 [mono 23629.589610599] health hub uptime=3s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-07 00:01:24.504 [mono 23629.589626988] low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+2026-12-07 00:01:24.504 [mono 23629.589660728] health beam_lo up gen=1 pid=7054 restart_count=0 progress_age=0ms rss=1600kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.504 [mono 23629.589693358] health beam_hi up gen=1 pid=7055 restart_count=0 progress_age=0ms rss=1584kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.504 [mono 23629.589726080] health door up gen=1 pid=7056 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.990 [mono 23630.075642839] health hub uptime=3s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-07 00:01:24.990 [mono 23630.075656302] low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+2026-12-07 00:01:24.990 [mono 23630.075693469] health beam_lo up gen=1 pid=7054 restart_count=0 progress_age=85ms rss=1600kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.990 [mono 23630.075723136] health beam_hi up gen=1 pid=7055 restart_count=0 progress_age=85ms rss=1584kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.990 [mono 23630.075753080] health door up gen=1 pid=7056 restart_count=0 progress_age=85ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:01:24.990 [mono 23630.075756247] hub stopping: SIGTERM to workers
+2026-12-07 00:01:24.990 [mono 23630.075789469] worker-stopped beam_lo gen=1 reason=bye unknown_from=23629.979956117 kill=no
+2026-12-07 00:01:24.990 [mono 23630.075795636] unavailable beam_lo gen=1: classifier sees it as unknown from t=23629.979956117
+2026-12-07 00:01:24.990 [mono 23630.075851154] worker-stopped door gen=1 reason=bye unknown_from=23629.980482080 kill=no
+2026-12-07 00:01:24.994 [mono 23630.079461969] worker-stopped beam_hi gen=1 reason=bye unknown_from=23629.979960117 kill=no
+2026-12-07 00:01:24.994 [mono 23630.079481339] worker-exit beam_lo gen=1 pid=7054 status=0
+2026-12-07 00:01:24.994 [mono 23630.079489024] worker-exit beam_hi gen=1 pid=7055 status=0
+2026-12-07 00:01:24.994 [mono 23630.079496117] worker-exit door gen=1 pid=7056 status=0
+2026-12-07 00:01:24.994 [mono 23630.079499173] unavailable beam_hi gen=1: classifier sees it as unknown from t=23629.979960117
+2026-12-07 00:01:24.994 [mono 23630.079501376] unavailable door gen=1: classifier sees it as unknown from t=23629.980482080
+2026-12-07 00:01:25.001 [mono 23630.086701876] hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3 restarts=0

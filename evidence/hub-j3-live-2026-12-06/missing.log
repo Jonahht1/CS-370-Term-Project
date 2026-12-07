@@ -1,0 +1,70 @@
+2026-12-06 23:52:26.206 [mono 23091.291344883] hub start pid=6145 worker=./no-such-worker progress=200ms health=900s log_limit=16384KiB (classifier thresholds uncalibrated)
+2026-12-06 23:52:26.206 [mono 23091.291576457] worker-started beam_lo gen=1 pid=6147
+2026-12-06 23:52:26.206 [mono 23091.291593383] worker-exec-failed beam_lo gen=1: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.206 [mono 23091.291787494] worker-started beam_hi gen=1 pid=6148
+2026-12-06 23:52:26.206 [mono 23091.291798957] worker-exec-failed beam_hi gen=1: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.206 [mono 23091.291970309] worker-started door gen=1 pid=6149
+2026-12-06 23:52:26.206 [mono 23091.291981531] worker-exec-failed door gen=1: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.214 [mono 23091.300061827] worker-failed beam_lo gen=1 reason=exited unknown_from=23091.291413735 kill=no
+2026-12-06 23:52:26.214 [mono 23091.300073160] unavailable beam_lo gen=1: classifier sees it as unknown from t=23091.291413735
+2026-12-06 23:52:26.215 [mono 23091.300079920] worker-failed beam_hi gen=1 reason=exited unknown_from=23091.291634605 kill=no
+2026-12-06 23:52:26.215 [mono 23091.300082957] unavailable beam_hi gen=1: classifier sees it as unknown from t=23091.291634605
+2026-12-06 23:52:26.215 [mono 23091.300088716] worker-failed door gen=1 reason=exited unknown_from=23091.291814123 kill=no
+2026-12-06 23:52:26.215 [mono 23091.300098605] worker-exit beam_lo gen=1 pid=6147 status=127
+2026-12-06 23:52:26.215 [mono 23091.300103920] worker-exit beam_hi gen=1 pid=6148 status=127
+2026-12-06 23:52:26.215 [mono 23091.300109716] worker-exit door gen=1 pid=6149 status=127
+2026-12-06 23:52:26.215 [mono 23091.300113123] unavailable door gen=1: classifier sees it as unknown from t=23091.291814123
+2026-12-06 23:52:26.218 [mono 23091.303388679] restart-scheduled beam_lo after gen=1 backoff=500ms
+2026-12-06 23:52:26.218 [mono 23091.303396327] restart-scheduled beam_hi after gen=1 backoff=500ms
+2026-12-06 23:52:26.218 [mono 23091.303399790] restart-scheduled door after gen=1 backoff=500ms
+2026-12-06 23:52:26.722 [mono 23091.807605160] worker-started beam_lo gen=2 pid=6150
+2026-12-06 23:52:26.722 [mono 23091.807626253] worker-exec-failed beam_lo gen=2: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.722 [mono 23091.807630623] restarted beam_lo gen=1->2 pid=6150 restarts=1
+2026-12-06 23:52:26.722 [mono 23091.807795197] worker-started beam_hi gen=2 pid=6151
+2026-12-06 23:52:26.722 [mono 23091.807810401] worker-exec-failed beam_hi gen=2: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.722 [mono 23091.807814845] restarted beam_hi gen=1->2 pid=6151 restarts=1
+2026-12-06 23:52:26.722 [mono 23091.807964790] worker-started door gen=2 pid=6152
+2026-12-06 23:52:26.722 [mono 23091.807976808] worker-exec-failed door gen=2: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:26.722 [mono 23091.807980697] restarted door gen=1->2 pid=6152 restarts=1
+2026-12-06 23:52:26.729 [mono 23091.814171271] worker-failed beam_lo gen=2 reason=exited unknown_from=23091.807451216 kill=no
+2026-12-06 23:52:26.729 [mono 23091.814183753] unavailable beam_lo gen=2: classifier sees it as unknown from t=23091.807451216
+2026-12-06 23:52:26.729 [mono 23091.814191679] worker-failed beam_hi gen=2 reason=exited unknown_from=23091.807646327 kill=no
+2026-12-06 23:52:26.729 [mono 23091.814195901] unavailable beam_hi gen=2: classifier sees it as unknown from t=23091.807646327
+2026-12-06 23:52:26.729 [mono 23091.814203160] worker-failed door gen=2 reason=exited unknown_from=23091.807829031 kill=no
+2026-12-06 23:52:26.729 [mono 23091.814213716] worker-exit beam_lo gen=2 pid=6150 status=127
+2026-12-06 23:52:26.729 [mono 23091.814221845] worker-exit beam_hi gen=2 pid=6151 status=127
+2026-12-06 23:52:26.729 [mono 23091.814227660] worker-exit door gen=2 pid=6152 status=127
+2026-12-06 23:52:26.729 [mono 23091.814231956] unavailable door gen=2: classifier sees it as unknown from t=23091.807829031
+2026-12-06 23:52:26.732 [mono 23091.817816142] restart-scheduled beam_lo after gen=2 backoff=1000ms
+2026-12-06 23:52:26.732 [mono 23091.817825753] restart-scheduled beam_hi after gen=2 backoff=1000ms
+2026-12-06 23:52:26.732 [mono 23091.817829179] restart-scheduled door after gen=2 backoff=1000ms
+2026-12-06 23:52:27.737 [mono 23092.822272567] worker-started beam_lo gen=3 pid=6153
+2026-12-06 23:52:27.737 [mono 23092.822294252] worker-exec-failed beam_lo gen=3: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:27.737 [mono 23092.822298623] restarted beam_lo gen=2->3 pid=6153 restarts=2
+2026-12-06 23:52:27.737 [mono 23092.822475734] worker-started beam_hi gen=3 pid=6154
+2026-12-06 23:52:27.737 [mono 23092.822490567] worker-exec-failed beam_hi gen=3: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:27.737 [mono 23092.822494900] restarted beam_hi gen=2->3 pid=6154 restarts=2
+2026-12-06 23:52:27.737 [mono 23092.822643511] worker-started door gen=3 pid=6155
+2026-12-06 23:52:27.737 [mono 23092.822658548] worker-exec-failed door gen=3: cannot run worker program ./no-such-worker: No such file or directory
+2026-12-06 23:52:27.737 [mono 23092.822662882] restarted door gen=2->3 pid=6155 restarts=2
+2026-12-06 23:52:27.742 [mono 23092.827577900] worker-failed beam_lo gen=3 reason=exited unknown_from=23092.822115882 kill=no
+2026-12-06 23:52:27.742 [mono 23092.827588048] unavailable beam_lo gen=3: classifier sees it as unknown from t=23092.822115882
+2026-12-06 23:52:27.742 [mono 23092.827596030] worker-failed beam_hi gen=3 reason=exited unknown_from=23092.822313604 kill=no
+2026-12-06 23:52:27.742 [mono 23092.827600234] unavailable beam_hi gen=3: classifier sees it as unknown from t=23092.822313604
+2026-12-06 23:52:27.742 [mono 23092.827606956] worker-failed door gen=3 reason=exited unknown_from=23092.822508326 kill=no
+2026-12-06 23:52:27.742 [mono 23092.827619252] worker-exit beam_lo gen=3 pid=6153 status=127
+2026-12-06 23:52:27.742 [mono 23092.827626141] worker-exit beam_hi gen=3 pid=6154 status=127
+2026-12-06 23:52:27.742 [mono 23092.827632197] worker-exit door gen=3 pid=6155 status=127
+2026-12-06 23:52:27.742 [mono 23092.827636604] unavailable door gen=3: classifier sees it as unknown from t=23092.822508326
+2026-12-06 23:52:27.745 [mono 23092.830683826] restart-scheduled beam_lo after gen=3 backoff=2000ms
+2026-12-06 23:52:27.745 [mono 23092.830693197] restart-scheduled beam_hi after gen=3 backoff=2000ms
+2026-12-06 23:52:27.745 [mono 23092.830696604] restart-scheduled door after gen=3 backoff=2000ms
+2026-12-06 23:52:29.206 [mono 23094.291669492] health hub uptime=3s rss=1616kB cpu=0ms workers_up=0/3 restarts_total=6 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=9 timing_faults=0 invalidations=0 discarded=0 failures=9 overflows=0
+2026-12-06 23:52:29.206 [mono 23094.291689955] health beam_lo down gen=3 pid=0 restart_count=2 progress_age=none rss=-kB cpu=-ms readings=0 edges=0 lost=0 resyncs=0
+2026-12-06 23:52:29.206 [mono 23094.291694862] health beam_hi down gen=3 pid=0 restart_count=2 progress_age=none rss=-kB cpu=-ms readings=0 edges=0 lost=0 resyncs=0
+2026-12-06 23:52:29.206 [mono 23094.291698992] health door down gen=3 pid=0 restart_count=2 progress_age=none rss=-kB cpu=-ms readings=0 edges=0 lost=0 resyncs=0
+2026-12-06 23:52:29.206 [mono 23094.291702714] hub stopping: SIGTERM to workers
+2026-12-06 23:52:29.206 [mono 23094.291706066] restart of beam_lo cancelled: hub stopping
+2026-12-06 23:52:29.206 [mono 23094.291709270] restart of beam_hi cancelled: hub stopping
+2026-12-06 23:52:29.206 [mono 23094.291712214] restart of door cancelled: hub stopping
+2026-12-06 23:52:29.311 [mono 23094.396570399] hub stop: episodes=0 readings_applied=9 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=9 restarts=6
