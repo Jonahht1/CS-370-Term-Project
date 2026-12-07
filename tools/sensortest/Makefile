@@ -1,7 +1,8 @@
 # Three-sensor doorway test (libgpiod v2).
 CC      ?= gcc
-CFLAGS  := -std=c17 -Wall -Wextra -Werror -O2 -g $(shell pkg-config --cflags libgpiod)
-LDLIBS  := $(shell pkg-config --libs libgpiod)
+# libgpiod flags from pkg-config, or the Debian defaults without it.
+CFLAGS  := -std=c17 -Wall -Wextra -Werror -O2 -g $(shell pkg-config --cflags libgpiod 2>/dev/null)
+LDLIBS  := $(or $(shell pkg-config --libs libgpiod 2>/dev/null),-lgpiod)
 
 TARGET  := sensortest
 

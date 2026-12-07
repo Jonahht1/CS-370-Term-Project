@@ -1,0 +1,46 @@
+== tree: CLAUDE.md DESIGN.md EVALUATION.md Makefile PROBLEM.md README.md TP-D1_ Deliverable 1 of the Term Project.odt evidence jonah src tools transcripts 
+== no build outputs: 0 binaries
+== section 3 (sudo: sudo)
+pkg-config: not installed (fallback in use)
+== section 4: make
+make exit=0
+== make test
+make test exit=0
+ok   GPIO22: input bias=disabled consumer="sensortest"
+ok   GPIO27: input bias=pull-up consumer="sensortest"
+ok   log has start marker (polling)
+ok   log has polling mode line with 10 ms default
+ok   log has 3 initial sensor states (polling)
+ok   log has no edge-event lines (polling)
+ok   log has stop marker (polling)
+ok   clean exit after SIGTERM (polling)
+ok   log has polling mode line with -i 25
+ok   log has second session appended
+ok   clean exit after SIGINT (polling -i 25)
+make test: all passed
+== make asan
+make asan exit=0
+622 checks, 0 failed
+182 checks, 0 failed
+1296 checks, 0 failed
+331 checks, 0 failed
+make asan: all passed
+== make hwtest
+make hwtest exit=0
+ok   HELLO first
+ok   INITIAL reading: INITIAL open
+ok   PROGRESS while quiet
+ok   BYE on SIGTERM
+ok   worker exited 0 (ASan clean)
+ACTUAL HARDWARE smoke test passed
+== section 5: make run (Ctrl+C after 6 s)
+make run exit=0
+2026-12-07 00:39:11.805 hub start pid=8411 worker=../sensord/sensord progress=200ms health=2s log_limit=16384KiB low_disk=200MB (classifier thresholds uncalibra
+2026-12-07 00:39:13.818 health hub uptime=2s rss=1616kB cpu=0ms disk_free=118038MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 
+2026-12-07 00:39:15.821 health hub uptime=4s rss=1616kB cpu=0ms disk_free=118038MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 
+2026-12-07 00:39:17.799 health hub uptime=5s rss=1616kB cpu=0ms disk_free=118038MB workers_up=0/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 
+2026-12-07 00:39:17.799 hub stopping: SIGTERM to workers
+2026-12-07 00:39:17.799 restart of door cancelled: hub stopping
+2026-12-07 00:39:17.904 hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3 restarts=0
+-rw------- 1 root root 4496 Dec  7 00:39 src/hub/hub.log
+nothing left running

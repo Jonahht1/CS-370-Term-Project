@@ -1,0 +1,31 @@
+2026-12-07 00:39:11.805 [mono 25896.890702118] hub start pid=8411 worker=../sensord/sensord progress=200ms health=2s log_limit=16384KiB low_disk=200MB (classifier thresholds uncalibrated)
+2026-12-07 00:39:11.806 [mono 25896.891096044] worker-started beam_lo gen=1 pid=8412
+2026-12-07 00:39:11.806 [mono 25896.891430710] worker-started beam_hi gen=1 pid=8413
+2026-12-07 00:39:11.806 [mono 25896.891819359] worker-started door gen=1 pid=8414
+2026-12-07 00:39:11.816 [mono 25896.901799062] reading beam_lo gen=1 seq=1 initial blocked t=25896.891723025 rx=25896.901795766
+2026-12-07 00:39:11.819 [mono 25896.904987599] reading beam_hi gen=1 seq=1 initial blocked t=25896.892023859 rx=25896.904985859
+2026-12-07 00:39:11.819 [mono 25896.905000877] reading door gen=1 seq=1 initial open t=25896.892163636 rx=25896.905000173
+2026-12-07 00:39:13.818 [mono 25898.904079154] health hub uptime=2s rss=1616kB cpu=0ms disk_free=118038MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-07 00:39:13.819 [mono 25898.904154394] health beam_lo up gen=1 pid=8412 restart_count=0 progress_age=0ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:13.819 [mono 25898.904200117] health beam_hi up gen=1 pid=8413 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:13.819 [mono 25898.904246987] health door up gen=1 pid=8414 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:15.821 [mono 25900.906154301] health hub uptime=4s rss=1616kB cpu=0ms disk_free=118038MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-07 00:39:15.821 [mono 25900.906215097] health beam_lo up gen=1 pid=8412 restart_count=0 progress_age=0ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:15.821 [mono 25900.906251967] health beam_hi up gen=1 pid=8413 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:15.821 [mono 25900.906286412] health door up gen=1 pid=8414 restart_count=0 progress_age=199ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:17.796 [mono 25902.881326040] worker-stopped beam_lo gen=1 reason=bye unknown_from=25902.697973262 kill=no
+2026-12-07 00:39:17.796 [mono 25902.881360855] unavailable beam_lo gen=1: classifier sees it as unknown from t=25902.697973262
+2026-12-07 00:39:17.796 [mono 25902.881373374] worker-stopped beam_hi gen=1 reason=bye unknown_from=25902.698252133 kill=no
+2026-12-07 00:39:17.796 [mono 25902.881378281] unavailable beam_hi gen=1: classifier sees it as unknown from t=25902.698252133
+2026-12-07 00:39:17.796 [mono 25902.881389818] worker-stopped door gen=1 reason=bye unknown_from=25902.698359114 kill=no
+2026-12-07 00:39:17.796 [mono 25902.881414114] worker-exit door gen=1 pid=8414 status=0
+2026-12-07 00:39:17.796 [mono 25902.881420281] unavailable door gen=1: classifier sees it as unknown from t=25902.698359114
+2026-12-07 00:39:17.799 [mono 25902.884583670] health hub uptime=5s rss=1616kB cpu=0ms disk_free=118038MB workers_up=0/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=6 timing_faults=0 invalidations=0 discarded=0 failures=3 overflows=0
+2026-12-07 00:39:17.799 [mono 25902.884617577] health beam_lo down gen=1 pid=8412 restart_count=0 progress_age=176ms rss=?kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:17.799 [mono 25902.884641559] health beam_hi down gen=1 pid=8413 restart_count=0 progress_age=176ms rss=?kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:17.799 [mono 25902.884644781] health door down gen=1 pid=0 restart_count=0 progress_age=176ms rss=-kB cpu=-ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-07 00:39:17.799 [mono 25902.884647170] hub stopping: SIGTERM to workers
+2026-12-07 00:39:17.799 [mono 25902.884653003] restart of door cancelled: hub stopping
+2026-12-07 00:39:17.899 [mono 25902.984779003] worker-exit beam_lo gen=1 pid=8412 status=0
+2026-12-07 00:39:17.899 [mono 25902.984793818] worker-exit beam_hi gen=1 pid=8413 status=0
+2026-12-07 00:39:17.904 [mono 25902.989612022] hub stop: episodes=0 readings_applied=6 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3 restarts=0

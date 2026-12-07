@@ -80,7 +80,7 @@ In the monitor, each sensor has its own worker process (`sensord`), and the hub 
 
 - **Working now:** all three sensors are installed at the doorway (C1). `sensortest` logs them in edge-event mode or polling mode (Mechanism B). The monitor runs end to end: the hub starts three workers, receives and orders their readings, runs the classifier on them, logs the results, detects a failed worker, keeps classifying with the other sensors, restarts the failed worker with backoff (J1), writes periodic health reports (J2), names the cause of startup and GPIO errors and rotates its log (J3), and shuts down cleanly on Ctrl+C or SIGTERM.
 - **Evidence so far:** automated tests (classifier and ordering logic on SYNTHETIC sequences; worker and hub processes with SIMULATED sensor input; a short hardware smoke test of the worker), and hand-operated bench checks with the real sensors (`evidence/mechb-bench-tests-2026-11-15.md`, `evidence/hub-bench-2026-12-03.md`), live `kill -9` restart checks (`evidence/hub-j1-restart-2026-12-06.md`, `evidence/hub-j1-live-session-2026-12-06.md`), and a 4 h 53 min live run with health reports (`evidence/hub-j2-health-2026-12-06.md`). These show that the pieces connect and behave as designed. The mounted doorway trials (C2) labeled 27 of 30 passes correctly (`EVALUATION.md`). 48-hour reliability is not shown yet (the longest run so far is 4 h 53 min).
-- **Not built yet:** the top-level build and README, and the 48-hour run. Section 9 is the roadmap for all remaining work.
+- **Not done yet:** the 48-hour run. The top-level build and `README.md` exist (J4). Section 9 is the roadmap for all remaining work.
 
 ### Activity Classification (first version, rules proposed)
 
@@ -120,9 +120,7 @@ Implemented and tested:
 - **Bench checks:** hand-operated runs on the Pi with the real workers and sensors (`evidence/hub-bench-2026-12-03.md`): one lower-beam block gave `pet-sized`, one both-beam block gave `human-sized`, door changes were logged, and every worker stopped cleanly. This is integration evidence, not doorway accuracy (the beams were not mounted yet) and not long-term reliability.
 - **Live restart checks (2026-12-06):** `evidence/hub-j1-restart-2026-12-06.md`, `evidence/hub-j1-live-session-2026-12-06.md`. `kill -9` of the live beam_hi worker: failure detected within 1 ms, sensor marked unavailable, gen 2 started after the 0.5 s backoff, and its first reading arrived 0.53 s and 0.64 s after the kill in two runs, while beam_lo and door kept their workers.
 
-**Not implemented yet (planned, see Section 9):**
-
-- A top-level build (J4).
+**Not implemented yet (see Section 9):** the 48-hour run, and a decision on the RESYNC timing fault (J3 status). The top-level build is in place (J4).
 
 `sensortest` stays as our diagnostic and Mechanism B comparison tool. Ownership of the remaining work is a proposal (Section 7).
 
@@ -557,6 +555,8 @@ Not done: a test where `link()` fails, and a live flood with the collapsed error
 **Done when:** a missing worker program, a busy GPIO line, and a bad `-P` value (today the hub passes it on unchecked and every worker exits with status 2) each produce one readable log or terminal line naming the cause; a test with a small size limit shows rotation keeps the newest lines without losing or duplicating any; and the policy is written in Section 4.
 
 ### J4. Top-level build and README
+
+**Status: done 2026-12-07** (Jonah; branch `j4-build-readme`). The top-level `Makefile` has `make`, `make test`, `make asan`, `make hwtest`, `make run` (with `HUB_ARGS`), and `make clean`, each running the component Makefiles. `make memcheck`, `make soakcheck`, and `make deploy` (optional in the spec) are not implemented. `README.md` covers the OS (Debian 13 for libgpiod v2), wiring with the beam dividers, packages (`build-essential libgpiod-dev gpiod`, checked on the Pi), the `gpio` group, build and tests, running, hub options, reading the log, troubleshooting, and the layout. The `sensord` and `sensortest` Makefiles now fall back to `-lgpiod` without `pkg-config`. Against "Done when": the README was followed step by step in a fresh export of the commit (`git archive`; the Pi has no `git`) on a Pi **without** `pkg-config`: `make`, `make test`, `make asan`, `make hwtest`, and `make run` all exited 0 (`evidence/j4-fresh-build-2026-12-07/`). Not covered: a freshly installed OS, Raspberry Pi OS, and a non-root user. The beam-divider wiring in the README is our description; check it against the board. The plan below is kept as the record of what was asked for.
 
 **Goal:** a TA can go from a clean Pi to the running system using only `README.md`.
 
