@@ -41,6 +41,7 @@ static int checks, failures;
 	} while (0)
 
 static const char *hub_bin, *sim_bin;
+static const char *report_s = "3600"; /* -R for the hub under test */
 static char dir[64], log_path[128];
 static int fifo[3] = { -1, -1, -1 };
 static pid_t hub_pid;
@@ -133,7 +134,7 @@ static void start_hub(const char *worker)
 	hub_pid = fork();
 	if (hub_pid == 0) {
 		execl(hub_bin, hub_bin, "-w", worker, "-l", log_path, "-P", "50",
-		      (char *)NULL);
+		      "-R", report_s, (char *)NULL);
 		_exit(127);
 	}
 	CHECK(hub_pid > 0);
@@ -312,6 +313,133 @@ static void test_malformed_message(void)
 	CHECK(count("kill=yes") == count("malformed "));
 }
 
+static int after_stopping(const char *text);
+
+/* Copy of the last log line containing `text` ("" if none). */
+static const char *last_line(const char *text)
+{
+	static char line[1024];
+	const char *log = read_log(), *p, *hit = NULL;
+	size_t n;
+
+	for (p = log; (p = strstr(p, text)); p++)
+		hit = p;
+	line[0] = '\0';
+	if (!hit)
+		return line;
+	while (hit > log && hit[-1] != '\n')
+		hit--;
+	n = strcspn(hit, "\n");
+	if (n >= sizeof(line))
+		n = sizeof(line) - 1;
+	memcpy(line, hit, n);
+	line[n] = '\0';
+	return line;
+}
+
+/*
+ * Health reports (J2) every second. After one SYNTHETIC both-beam pass the
+ * hub line counts exactly one human-sized episode and each beam line
+ * counts its 3 readings (INITIAL + blocked + clear) and the worker's 2
+ * edges. After beam_hi's worker is killed and replaced, a later report
+ * shows it up again with gen 2, the new pid, and restart_count=1. Every
+ * live process has a real RSS and CPU time (no "?").
+ */
+static void test_health_reports(void)
+{
+	char want[96];
+	const char *l;
+	pid_t lo, hi2;
+	int n;
+
+	report_s = "1";
+	start_hub(sim_bin);
+	CHECK(wait_for(" initial ", 3, 3000));
+	CHECK(count("health=1s") == 1); /* interval in the start line */
+	inject(0, now_ns(), 0);
+	inject(1, now_ns(), 0);
+	msleep(150);
+	inject(0, now_ns(), 1);
+	inject(1, now_ns(), 1);
+	CHECK(wait_for("episode #1 human-sized", 1, 4000));
+	n = count("health hub ");
+	CHECK(wait_for("health hub ", n + 1, 3000)); /* a report after it */
+	CHECK(count("health hub ") >= 2);
+
+	l = last_line("health hub ");
+	CHECK(strstr(l, " workers_up=3/3 ") != NULL);
+	CHECK(strstr(l, " episodes=1 human=1 pet=0 brief=0 uncertain=0 "
+		     "degraded=0 ") != NULL);
+	CHECK(strstr(l, " restarts_total=0 ") != NULL);
+	CHECK(strstr(l, "rss=?") == NULL && strstr(l, "cpu=?") == NULL);
+	lo = worker_pid("beam_lo", 1);
+	snprintf(want, sizeof(want), "health beam_lo up gen=1 pid=%d ",
+		 (int)lo);
+	l = last_line("health beam_lo ");
+	CHECK(strstr(l, want) != NULL);
+	CHECK(strstr(l, " readings=3 edges=2 lost=0 resyncs=0") != NULL);
+	CHECK(strstr(l, "rss=?") == NULL && strstr(l, "progress_age=none")
+	      == NULL);
+	l = last_line("health beam_hi ");
+	CHECK(strstr(l, " readings=3 edges=2 lost=0 resyncs=0") != NULL);
+
+	/* restart: the report follows the new worker */
+	CHECK(kill(worker_pid("beam_hi", 1), SIGKILL) == 0);
+	CHECK(wait_for("reading beam_hi gen=2 ", 1, 4000));
+	hi2 = worker_pid("beam_hi", 2);
+	n = count("health hub ");
+	CHECK(wait_for("health hub ", n + 1, 3000));
+	snprintf(want, sizeof(want), "health beam_hi up gen=2 pid=%d "
+		 "restart_count=1 ", (int)hi2);
+	l = last_line("health beam_hi ");
+	CHECK(strstr(l, want) != NULL);
+	/* readings: gen 1's three + gen 2's INITIAL; edges stay 2 */
+	CHECK(strstr(l, " readings=4 edges=2 ") != NULL);
+	CHECK(strstr(last_line("health hub "), " restarts_total=1 ") != NULL);
+
+	CHECK(stop_hub() == 0);
+	/* one more report just before shutdown: the line right before
+	 * "hub stopping" is its last line (door) */
+	{
+		const char *log = read_log(), *st = strstr(log, "hub stopping");
+		const char *prev = st;
+
+		while (prev && prev > log && prev[-1] != '\n')
+			prev--; /* start of the "hub stopping" line */
+		if (prev && prev > log)
+			prev--; /* the '\n' ending the line before */
+		while (prev && prev > log && prev[-1] != '\n')
+			prev--; /* start of the line before */
+		const char *body = st && prev ? strstr(prev, "] ") : NULL;
+
+		CHECK(body && strncmp(body + 2, "health door ", 12) == 0);
+	}
+	CHECK(!after_stopping("health "));
+	report_s = "3600";
+}
+
+/* Bad -R values are refused before anything starts. */
+static void test_bad_report_interval(void)
+{
+	const char *bad[] = { "0", "3601", "abc", "5x", "" };
+
+	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		int status;
+		pid_t p = fork();
+
+		if (p == 0) {
+			int devnull = open("/dev/null", O_WRONLY);
+
+			dup2(devnull, 2);
+			execl(hub_bin, hub_bin, "-w", sim_bin, "-l", log_path,
+			      "-R", bad[i], (char *)NULL);
+			_exit(127);
+		}
+		CHECK(p > 0 && waitpid(p, &status, 0) == p);
+		CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 2);
+	}
+}
+
 /* Whether `text` appears in the log after the "hub stopping" line. */
 static int after_stopping(const char *text)
 {
@@ -357,6 +485,9 @@ int main(int argc, char **argv)
 		{ "stalled worker killed and replaced", test_stalled_worker },
 		{ "malformed message drops the worker", test_malformed_message },
 		{ "worker program fails to start", test_start_failure },
+		{ "health reports: counts, restart, final report",
+		  test_health_reports },
+		{ "bad -R value refused", test_bad_report_interval },
 	};
 
 	if (argc != 3) {

@@ -5,7 +5,7 @@ asked, what the agent did, what I checked against real output, and what
 changed. The raw `.jsonl` transcripts are the full record; quotes here are
 short. The spec asks for 6 to 10 episodes, including one revised plan, one
 rejected diff, one tool-output debugging loop with real hardware evidence,
-and one review of Cole's work. This file covers J1 (worker restart) so far.
+and one review of Cole's work. This file covers J1 (worker restart) and J2 (health reports) so far.
 
 Lines marked **My judgment** are mine to write: they are what I defend at
 the demo, so the agent does not fill them in.
@@ -195,6 +195,169 @@ with real beams, and unplugging a sensor.
 **My judgment:** _(TODO: is up to 30 s of recovery after a long fault
 acceptable for this device, or should the cap be lower? Was it right to
 trust the agent's first list of gaps?)_
+
+---
+
+## Episode 6: J2 health reports, from the roadmap to a five-hour run
+
+**Date:** 2026-12-06. **Branch:** `j2-health-reports`, pushed to GitHub
+but not merged to main (I wanted J2 kept separate from J1). **Commits:**
+bc2fed7 (code and tests), 8c246ea (evidence), fac1d37 (docs and this log),
+plus the commit that expanded this episode.
+
+### 1. What I asked
+
+Right after J1 was pushed I said "start J2". J2 in `DESIGN.md` section 9:
+the soak needs a log line at least hourly with liveness, memory, and
+cumulative event counts, but the hub only printed totals once, in the final
+`hub stop` line.
+
+### 2. What the agent built
+
+In `src/hub/hub.c`:
+
+- **`-R secs`**: the report interval, 1 to 3600, default 900 (15 min). Bad
+  values (`0`, `3601`, `abc`, `5x`, empty) print
+  `hub: -R must be 1-3600 seconds` and exit 2.
+- **When reports happen:** 5 s after start (so even a short run shows one),
+  then every `-R` seconds, and once more just before `hub stopping`, so
+  the log ends with the final state. The check sits in the main loop next
+  to J1's `supervise()`, so it never blocks reading the workers.
+- **`health hub` line:** uptime, the hub's own RSS and CPU time, workers
+  up, total restarts, episodes per label (`human`, `pet`, `brief`,
+  `uncertain`) and how many were degraded, and the ordering module's
+  counters (applied, timing faults, invalidations, discards, failures,
+  overflows).
+- **One `health <sensor>` line per worker:** up or down, gen, pid, restart
+  count, time since its last `PROGRESS`, RSS, CPU, readings, and the
+  worker's own edges, lost edges, and resyncs.
+- **`proc_usage()`** reads `VmRSS` from `/proc/<pid>/status` and
+  `utime + stime` from `/proc/<pid>/stat`. It starts parsing `stat` after
+  the **last** `)` because the process name can contain spaces or
+  parentheses. If a file can't be read (a worker that just exited), it logs
+  `?` instead of failing.
+- **Counters across restarts:** a restarted worker starts its counters at
+  zero, so the hub keeps a running base per sensor and adds the old
+  worker's last numbers when it starts a new one. That way `edges` in a
+  report never goes backwards after a restart.
+
+### 3. Tests, and two mistakes the agent fixed before running them
+
+New in `src/hub/test_hub.c`:
+
+- `test_health_reports()`: runs the hub with `-R 1`, sends one both-beam
+  pass, and checks the report says `episodes=1 human=1 pet=0 brief=0
+  uncertain=0 degraded=0` and `readings=3 edges=2` per beam. Then it kills
+  beam_hi and checks the next report shows `up gen=2`, the **new** pid,
+  `restart_count=1`, and `restarts_total=1`. Last, it checks the line just
+  before `hub stopping` is a `health door` line (the final report) and that
+  no report appears after it.
+- `test_bad_report_interval()`: the five bad `-R` values above.
+- Every other test runs the hub with `-R 3600`, so their logs don't change.
+
+Before the first run, the agent caught its own mistakes: the new test
+called `after_stopping()` before it was declared, and its first check for
+the final report was too weak. It only compared the **first** `health door`
+line with `hub stopping`, which would pass even with no final report. It
+was replaced by checking the line just before `hub stopping`, with a guard
+against a missing line.
+
+**Result on the Pi:** 154 checks, 0 failed; `make asan` clean (exit 0);
+the same 154 passed in 3 more repeat runs (checking for timing flakiness).
+
+### 4. First live run: the report caught a flood (debugging loop)
+
+A 36 s run on my Pi with `-R 10`. The script killed the beam_hi worker on
+purpose at 22 s. The reports showed the kill correctly:
+
+```
+health beam_hi down gen=4 pid=0 restart_count=3 ...
+health beam_hi up gen=5 pid=4733 restart_count=4 ...
+```
+
+But they also showed `restarts_total=3` in the **first** report, 5 s in,
+before any kill. The agent read the log:
+
+```
+worker-error beam_lo gen=1 code=5          (106 of these, 90 in one second)
+worker-failed door gen=1 reason=overflow
+worker-failed beam_hi gen=1 reason=overflow
+worker-failed beam_lo gen=1 reason=timing
+hub stop: episodes=2 readings_applied=1114 timing_faults=93 ... restarts=8
+```
+
+beam_lo was flooding: about 400 edges in under half a second, twice. The
+hub's 256-reading ordering queue filled, and the overflow rule in
+`order.c` then dropped the workers holding the ordering back, which were
+the **quiet, healthy** door and beam_hi. Of the 8 restarts, 7 came from the
+flood and 1 from the planned kill. The agent said this was not a J2 bug:
+J2 is what made it visible. To check whether the beam was still flapping it
+counted raw edges with the hub stopped: `GPIO17: 0 edges in 5 s` (same for
+22 and 27).
+
+I told it the beams "aren't attached to anything, so they might've shifted
+a little." It agreed that fits a half-aligned receiver, and I added that my
+Pi is the portable demo unit and Cole's mounted Pi runs the soak. So the
+risk moved from "fix now" to "raise with Cole": a bumped or dirty beam
+during the 48 hours could cause the same chain reaction.
+
+### 5. The long run
+
+I chose to run it on my Pi. The agent committed the code first (bc2fed7),
+checked the Pi's sources matched the commit by checksum, rebuilt, and
+started the hub detached (`setsid -f`) with the default 15 minutes, as the
+soak would. A `RUN-INFO.txt` next to the log recorded the commit and
+command. I checked in once ("is J2 running?"), and when I came back it had
+run 4 h 53 min:
+
+```
+health hub uptime=5s     rss=1600kB cpu=0ms    workers_up=3/3 restarts_total=0 ...
+health hub uptime=17593s rss=1600kB cpu=2800ms workers_up=3/3 restarts_total=0 ... overflows=0
+```
+
+- 21 reports, 900.03 to 900.08 s apart.
+- **RSS identical in all 21:** hub 1600 kB, workers 1568 to 1600 kB. No
+  leak over five hours.
+- Hub CPU 2.8 s total (about 0.016% of a core).
+- No restarts, failures, or overflows. The beams rested `blocked`, so the
+  3 episodes were `uncertain DEGRADED TIMED-OUT`, which matched the
+  report's `uncertain=3 degraded=3`.
+- SIGTERM gave a final report, every worker `bye` with `status=0`, and
+  `hub stop`.
+
+### 6. What I verified myself vs. took from the agent
+
+- The test counts and the run's report lines are copied from real output
+  on the Pi; both logs are in `evidence/` unchanged, with checksums.
+- While writing the evidence note the agent first counted all 8 restarts
+  in the short run as flood restarts. It caught that one was its own planned
+  kill and corrected the note before this episode was written.
+- Pushing: I asked to push the branch after the run; it went to
+  `origin/j2-health-reports`, not main.
+
+### 7. Still not covered
+
+- A worker exiting **while** the hub reads its `/proc` files. The code
+  logs `?`, but no test forces that timing.
+- The long run was on a quiet bench, not a busy doorway: it shows no leak
+  when idle, not under heavy traffic. The 48-hour soak on Cole's Pi is the
+  real test.
+
+### 8. Open questions this left (for Cole and for J3)
+
+- Should a queue overflow drop the quiet workers? `order.c` has tests for
+  both dropping the laggard and dropping the flooder. In this flood it
+  dropped the laggards, the healthy sensors.
+- Why did beam_lo produce 92 timing faults (edges stamped before its own
+  earlier progress promise) during the flood? Worth a look in `sensord`.
+- The 106 identical `code=5` lines are J3 work: name the error code, and
+  limit repeated lines so they don't bury the log.
+
+**My judgment:** _(TODO: Is dropping the quiet workers on overflow the
+right policy, and what exactly do I ask Cole? Is 15 minutes the right
+default when the spec only asks for hourly? Was the agent right that the
+flood is "not J2's fault", or should the health report flag it more
+loudly, for example with a warning when overflows go up?)_
 
 ---
 

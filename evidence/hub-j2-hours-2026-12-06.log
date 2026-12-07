@@ -1,0 +1,121 @@
+2026-12-06 18:46:00.822 [mono 4705.907452600] hub start pid=4806 worker=../sensord/sensord progress=200ms health=900s (classifier thresholds uncalibrated)
+2026-12-06 18:46:00.822 [mono 4705.907668193] worker-started beam_lo gen=1 pid=4808
+2026-12-06 18:46:00.822 [mono 4705.907793600] worker-started beam_hi gen=1 pid=4809
+2026-12-06 18:46:00.822 [mono 4705.907941267] worker-started door gen=1 pid=4810
+2026-12-06 18:46:00.833 [mono 4705.918744712] reading beam_hi gen=1 seq=1 initial blocked t=4705.908678286 rx=4705.918741730
+2026-12-06 18:46:00.833 [mono 4705.918764619] reading door gen=1 seq=1 initial open t=4705.908677526 rx=4705.918764082
+2026-12-06 18:46:00.836 [mono 4705.921907934] reading beam_lo gen=1 seq=1 initial blocked t=4705.908745471 rx=4705.921907082
+2026-12-06 18:46:05.839 [mono 4710.924165097] health hub uptime=5s rss=1600kB cpu=0ms workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 18:46:05.839 [mono 4710.924241227] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=200ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 18:46:05.839 [mono 4710.924286042] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 18:46:05.839 [mono 4710.924330264] health door up gen=1 pid=4810 restart_count=0 progress_age=0ms rss=1600kB cpu=0ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:01:05.889 [mono 5610.975052024] health hub uptime=905s rss=1600kB cpu=140ms workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 19:01:05.890 [mono 5610.975125950] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=40ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:01:05.890 [mono 5610.975165635] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=100ms rss=1568kB cpu=50ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:01:05.890 [mono 5610.975202302] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=50ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:16:05.939 [mono 6511.025047265] health hub uptime=1805s rss=1600kB cpu=280ms workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 19:16:05.940 [mono 6511.025120895] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=197ms rss=1568kB cpu=100ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:16:05.940 [mono 6511.025160413] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=199ms rss=1568kB cpu=100ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:16:05.940 [mono 6511.025198154] health door up gen=1 pid=4810 restart_count=0 progress_age=0ms rss=1600kB cpu=100ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:30:13.838 [mono 7358.923654408] reading beam_hi gen=1 seq=13254 edge clear t=7358.923604001 rx=7358.923648667
+2026-12-06 19:30:13.851 [mono 7358.936516019] reading beam_hi gen=1 seq=13256 edge blocked t=7358.936486186 rx=7358.936513408
+2026-12-06 19:30:16.592 [mono 7361.677651295] reading beam_hi gen=1 seq=13271 edge clear t=7361.677614443 rx=7361.677646036
+2026-12-06 19:30:16.773 [mono 7361.858659332] reading beam_hi gen=1 seq=13273 edge blocked t=7361.858624888 rx=7361.858656832
+2026-12-06 19:30:16.896 [mono 7361.981375314] reading beam_hi gen=1 seq=13275 edge clear t=7361.981341332 rx=7361.981372906
+2026-12-06 19:30:16.923 [mono 7362.008151147] reading beam_hi gen=1 seq=13277 edge blocked t=7362.008119369 rx=7362.008149054
+2026-12-06 19:30:43.952 [mono 7389.037148649] episode #1 uncertain door=open start=7358.936486186 end=7388.936486186 lo=0ms hi=29792ms both=0ms DEGRADED TIMED-OUT decided=7388.936486186
+2026-12-06 19:30:45.143 [mono 7390.228640500] reading beam_hi gen=1 seq=13419 edge clear t=7390.228595723 rx=7390.228635686
+2026-12-06 19:30:45.151 [mono 7390.236362075] reading beam_hi gen=1 seq=13421 edge blocked t=7390.236335519 rx=7390.236359797
+2026-12-06 19:30:45.301 [mono 7390.386672945] reading beam_hi gen=1 seq=13423 edge clear t=7390.386636834 rx=7390.386670760
+2026-12-06 19:30:45.312 [mono 7390.397647019] reading beam_hi gen=1 seq=13425 edge blocked t=7390.397620463 rx=7390.397645612
+2026-12-06 19:30:45.696 [mono 7390.781795685] reading beam_hi gen=1 seq=13428 edge clear t=7390.781765759 rx=7390.781793685
+2026-12-06 19:30:45.716 [mono 7390.801729148] reading beam_hi gen=1 seq=13430 edge blocked t=7390.801703593 rx=7390.801727519
+2026-12-06 19:30:45.736 [mono 7390.821346482] reading beam_hi gen=1 seq=13432 edge clear t=7390.821321741 rx=7390.821345185
+2026-12-06 19:30:45.751 [mono 7390.836154185] reading beam_hi gen=1 seq=13434 edge blocked t=7390.836131148 rx=7390.836152982
+2026-12-06 19:31:05.972 [mono 7411.057933970] health hub uptime=2705s rss=1600kB cpu=430ms workers_up=3/3 restarts_total=0 episodes=1 human=0 pet=0 brief=0 uncertain=1 degraded=1 applied=17 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 19:31:05.972 [mono 7411.058004414] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=80ms rss=1568kB cpu=160ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:31:05.972 [mono 7411.058045081] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=150ms readings=15 edges=14 lost=0 resyncs=0
+2026-12-06 19:31:05.973 [mono 7411.058082358] health door up gen=1 pid=4810 restart_count=0 progress_age=81ms rss=1600kB cpu=150ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:31:15.301 [mono 7420.386792112] episode #2 uncertain door=open start=7390.236335519 end=7420.236335519 lo=0ms hi=29954ms both=0ms DEGRADED TIMED-OUT decided=7420.236335519
+2026-12-06 19:46:06.030 [mono 8311.116084081] health hub uptime=3605s rss=1600kB cpu=580ms workers_up=3/3 restarts_total=0 episodes=2 human=0 pet=0 brief=0 uncertain=2 degraded=2 applied=17 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 19:46:06.031 [mono 8311.116161063] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=184ms rss=1568kB cpu=220ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 19:46:06.031 [mono 8311.116201229] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=100ms rss=1568kB cpu=200ms readings=15 edges=14 lost=0 resyncs=0
+2026-12-06 19:46:06.031 [mono 8311.116237822] health door up gen=1 pid=4810 restart_count=0 progress_age=185ms rss=1600kB cpu=200ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:01:06.086 [mono 9211.171770730] health hub uptime=4505s rss=1600kB cpu=740ms workers_up=3/3 restarts_total=0 episodes=2 human=0 pet=0 brief=0 uncertain=2 degraded=2 applied=17 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 20:01:06.086 [mono 9211.171844897] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=88ms rss=1568kB cpu=270ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:01:06.086 [mono 9211.171885082] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=260ms readings=15 edges=14 lost=0 resyncs=0
+2026-12-06 20:01:06.086 [mono 9211.171922545] health door up gen=1 pid=4810 restart_count=0 progress_age=88ms rss=1600kB cpu=250ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:06:03.156 [mono 9508.241090164] reading beam_hi gen=1 seq=24011 edge clear t=9508.241039794 rx=9508.241084608
+2026-12-06 20:06:03.282 [mono 9508.367410405] reading beam_hi gen=1 seq=24013 edge blocked t=9508.367370386 rx=9508.367405460
+2026-12-06 20:06:33.345 [mono 9538.430802165] episode #3 uncertain door=open start=9508.367370386 end=9538.367370386 lo=0ms hi=30000ms both=0ms DEGRADED TIMED-OUT decided=9538.367370386
+2026-12-06 20:16:06.121 [mono 10111.206580027] health hub uptime=5405s rss=1600kB cpu=890ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 20:16:06.121 [mono 10111.206653805] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=169ms rss=1568kB cpu=330ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:16:06.121 [mono 10111.206696879] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=330ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 20:16:06.121 [mono 10111.206732193] health door up gen=1 pid=4810 restart_count=0 progress_age=169ms rss=1600kB cpu=310ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:31:06.205 [mono 11011.290861527] health hub uptime=6305s rss=1600kB cpu=1040ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 20:31:06.205 [mono 11011.290936213] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=390ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:31:06.205 [mono 11011.290976620] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=124ms rss=1568kB cpu=380ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 20:31:06.205 [mono 11011.291014990] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=360ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:46:06.240 [mono 11911.325665195] health hub uptime=7205s rss=1600kB cpu=1180ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 20:46:06.240 [mono 11911.325738935] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=180ms rss=1568kB cpu=440ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 20:46:06.240 [mono 11911.325779565] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=440ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 20:46:06.240 [mono 11911.325817046] health door up gen=1 pid=4810 restart_count=0 progress_age=180ms rss=1600kB cpu=420ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:01:06.315 [mono 12811.400875917] health hub uptime=8105s rss=1600kB cpu=1330ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 21:01:06.315 [mono 12811.400950047] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=500ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:01:06.315 [mono 12811.400989843] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=116ms rss=1568kB cpu=500ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 21:01:06.315 [mono 12811.401027066] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=480ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:16:06.361 [mono 13711.446707973] health hub uptime=9005s rss=1600kB cpu=1470ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 21:16:06.361 [mono 13711.446782640] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=192ms rss=1568kB cpu=560ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:16:06.361 [mono 13711.446822325] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=560ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 21:16:06.361 [mono 13711.446859196] health door up gen=1 pid=4810 restart_count=0 progress_age=192ms rss=1600kB cpu=530ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:31:06.421 [mono 14611.507050159] health hub uptime=9905s rss=1600kB cpu=1630ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 21:31:06.422 [mono 14611.507123733] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=610ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:31:06.422 [mono 14611.507163715] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=101ms rss=1568kB cpu=620ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 21:31:06.422 [mono 14611.507204567] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=600ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:46:06.472 [mono 15511.557176623] health hub uptime=10805s rss=1600kB cpu=1770ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 21:46:06.472 [mono 15511.557250938] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=0ms rss=1568kB cpu=660ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 21:46:06.472 [mono 15511.557291382] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=199ms rss=1568kB cpu=670ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 21:46:06.472 [mono 15511.557329475] health door up gen=1 pid=4810 restart_count=0 progress_age=200ms rss=1600kB cpu=640ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:01:06.523 [mono 16411.608635827] health hub uptime=11705s rss=1600kB cpu=1910ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 22:01:06.523 [mono 16411.608709401] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=710ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:01:06.523 [mono 16411.608748975] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=100ms rss=1568kB cpu=730ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 22:01:06.523 [mono 16411.608786309] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=700ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:16:06.573 [mono 17311.658600198] health hub uptime=12605s rss=1600kB cpu=2050ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 22:16:06.573 [mono 17311.658675087] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=200ms rss=1568kB cpu=760ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:16:06.573 [mono 17311.658715179] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=780ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 22:16:06.573 [mono 17311.658752735] health door up gen=1 pid=4810 restart_count=0 progress_age=200ms rss=1600kB cpu=750ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:31:06.623 [mono 18211.708494828] health hub uptime=13505s rss=1600kB cpu=2180ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 22:31:06.623 [mono 18211.708569958] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=810ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:31:06.623 [mono 18211.708610921] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=100ms rss=1568kB cpu=830ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 22:31:06.623 [mono 18211.708648958] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=810ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:46:06.673 [mono 19111.758329607] health hub uptime=14405s rss=1600kB cpu=2320ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 22:46:06.673 [mono 19111.758404514] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=0ms rss=1568kB cpu=870ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 22:46:06.673 [mono 19111.758445032] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=0ms rss=1568kB cpu=890ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 22:46:06.673 [mono 19111.758482495] health door up gen=1 pid=4810 restart_count=0 progress_age=200ms rss=1600kB cpu=860ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:01:06.723 [mono 20011.808450218] health hub uptime=15305s rss=1600kB cpu=2460ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 23:01:06.723 [mono 20011.808524089] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=920ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:01:06.723 [mono 20011.808564274] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=100ms rss=1568kB cpu=940ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 23:01:06.723 [mono 20011.808601144] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=910ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:16:06.773 [mono 20911.858926682] health hub uptime=16205s rss=1600kB cpu=2590ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 23:16:06.773 [mono 20911.859003034] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=0ms rss=1568kB cpu=970ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:16:06.773 [mono 20911.859043237] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=200ms rss=1568kB cpu=990ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 23:16:06.774 [mono 20911.859080478] health door up gen=1 pid=4810 restart_count=0 progress_age=199ms rss=1600kB cpu=970ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:31:06.825 [mono 21811.910616997] health hub uptime=17106s rss=1600kB cpu=2730ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 23:31:06.825 [mono 21811.910691386] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=100ms rss=1568kB cpu=1020ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:31:06.825 [mono 21811.910731775] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=100ms rss=1568kB cpu=1050ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 23:31:06.825 [mono 21811.910769423] health door up gen=1 pid=4810 restart_count=0 progress_age=100ms rss=1600kB cpu=1020ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:39:14.615 [mono 22299.700586984] health hub uptime=17593s rss=1600kB cpu=2800ms workers_up=3/3 restarts_total=0 episodes=3 human=0 pet=0 brief=0 uncertain=3 degraded=3 applied=19 timing_faults=0 invalidations=0 discarded=0 failures=0 overflows=0
+2026-12-06 23:39:14.615 [mono 22299.700687577] health beam_lo up gen=1 pid=4808 restart_count=0 progress_age=174ms rss=1568kB cpu=1050ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:39:14.615 [mono 22299.700731262] health beam_hi up gen=1 pid=4809 restart_count=0 progress_age=174ms rss=1568kB cpu=1080ms readings=17 edges=16 lost=0 resyncs=0
+2026-12-06 23:39:14.615 [mono 22299.700770373] health door up gen=1 pid=4810 restart_count=0 progress_age=174ms rss=1600kB cpu=1050ms readings=1 edges=0 lost=0 resyncs=0
+2026-12-06 23:39:14.615 [mono 22299.700775429] hub stopping: SIGTERM to workers
+2026-12-06 23:39:14.615 [mono 22299.700852336] worker-stopped beam_lo gen=1 reason=bye unknown_from=22299.515902336 kill=no
+2026-12-06 23:39:14.615 [mono 22299.700866354] unavailable beam_lo gen=1: classifier sees it as unknown from t=22299.515902336
+2026-12-06 23:39:14.616 [mono 22299.701100466] worker-stopped beam_hi gen=1 reason=bye unknown_from=22299.515906466 kill=no
+2026-12-06 23:39:14.616 [mono 22299.701106873] unavailable beam_hi gen=1: classifier sees it as unknown from t=22299.515906466
+2026-12-06 23:39:14.616 [mono 22299.701117169] worker-stopped door gen=1 reason=bye unknown_from=22299.515945929 kill=no
+2026-12-06 23:39:14.616 [mono 22299.701142317] worker-exit beam_lo gen=1 pid=4808 status=0
+2026-12-06 23:39:14.616 [mono 22299.701161743] worker-exit beam_hi gen=1 pid=4809 status=0
+2026-12-06 23:39:14.616 [mono 22299.701166669] unavailable door gen=1: classifier sees it as unknown from t=22299.515945929
+2026-12-06 23:39:14.720 [mono 22299.805829891] worker-exit door gen=1 pid=4810 status=0
+2026-12-06 23:39:14.724 [mono 22299.809848929] hub stop: episodes=3 readings_applied=22 timing_faults=0 invalidations=0 discarded=0 worker_stops_and_failures=3 restarts=0
