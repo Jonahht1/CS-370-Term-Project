@@ -572,9 +572,10 @@ running. Evidence: `evidence/j4-fresh-build-2026-12-07/`.
   user in the `gpio` group.
 
 **My judgment:** A fresh copy on a separate computer is a fair test: the
-Makefile only needs the files to run, not git. _(TODO: Is the wiring
-description in the README right for our board? Was it right to change
-Cole's `sensortest` Makefile, even by one line, without asking first?)_
+Makefile only needs the files to run, not git. The README's wiring
+description matches my board. Changing Cole's `sensortest` Makefile was
+fine, because it doesn't change how the program runs, just how easy it is
+to get set up.
 
 ---
 
