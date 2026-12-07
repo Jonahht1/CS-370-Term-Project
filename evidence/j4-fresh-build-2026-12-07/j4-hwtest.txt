@@ -1,0 +1,33 @@
+make -C src/sensord hwtest
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+cc -std=c17 -Wall -Wextra -Werror -O2 -g -I../common -I../classifier -I../hub  -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -o sensord-asan sensord.c line_gpiod.c -lgpiod
+sh ./hwtest.sh
+--- beam_lo ---
+ok   GPIO17: bias=disabled edges=both consumer="sensord-beam_lo"
+ok   GPIO22 not requested
+ok   GPIO27 not requested
+ok   HELLO first
+ok   INITIAL reading: INITIAL blocked
+ok   PROGRESS while quiet
+ok   BYE on SIGTERM
+ok   worker exited 0 (ASan clean)
+--- beam_hi ---
+ok   GPIO22: bias=disabled edges=both consumer="sensord-beam_hi"
+ok   GPIO17 not requested
+ok   GPIO27 not requested
+ok   HELLO first
+ok   INITIAL reading: INITIAL blocked
+ok   PROGRESS while quiet
+ok   BYE on SIGTERM
+ok   worker exited 0 (ASan clean)
+--- door ---
+ok   GPIO27: bias=pull-up edges=both debounce-period=50ms consumer="sensord-door"
+ok   GPIO17 not requested
+ok   GPIO22 not requested
+ok   HELLO first
+ok   INITIAL reading: INITIAL open
+ok   PROGRESS while quiet
+ok   BYE on SIGTERM
+ok   worker exited 0 (ASan clean)
+ACTUAL HARDWARE smoke test passed
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'

@@ -1,0 +1,146 @@
+make -C src/classifier test
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/classifier'
+./test_classifier
+classifier tests (all sensor sequences are SYNTHETIC)
+ok    SYNTHETIC  pet waits for quiet window
+ok    SYNTHETIC  human: beams overlap
+ok    SYNTHETIC  late upper block: no early pet
+ok    SYNTHETIC  upper beam only
+ok    SYNTHETIC  brief blocks labeled brief
+ok    SYNTHETIC  brief upper prevents pet call
+ok    SYNTHETIC  both beams, no overlap
+ok    SYNTHETIC  two episodes, door open
+ok    SYNTHETIC  door context
+ok    SYNTHETIC  quiet deadline boundaries
+ok    SYNTHETIC  tick rate does not matter
+ok    SYNTHETIC  rejects bad input
+ok    SYNTHETIC  configurable thresholds
+ok    SYNTHETIC  repeated state
+ok    SYNTHETIC  zero thresholds rejected, state kept
+ok    SYNTHETIC  timeout: stuck beam, then recovery
+ok    SYNTHETIC  timeout found by next event
+ok    SYNTHETIC  timeout after re-block
+ok    SYNTHETIC  beam blocked at startup
+ok    SYNTHETIC  upper beam unavailable
+ok    SYNTHETIC  beam lost while blocked
+ok    SYNTHETIC  door unavailable
+622 checks, 0 failed
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/classifier'
+make -C src/sensord test
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+cc -std=c17 -Wall -Wextra -Werror -O2 -g -I../common -I../classifier -I../hub -o sensord-sim sensord.c line_fake.c
+cc -std=c17 -Wall -Wextra -Werror -O2 -g -I../common -I../classifier -I../hub -o test_sensord test_sensord.c testhub.c ../hub/order.c ../classifier/classifier.c
+./test_sensord ./sensord-sim
+ok    SIMULATED  startup, then progress while quiet
+ok    SIMULATED  door settings and state mapping
+ok    SIMULATED  edges keep timestamps; progress per batch
+ok    SIMULATED  progress during continuous activity
+ok    SIMULATED  lost events give RESYNC at last good edge
+ok    SIMULATED  startup read window and unknown INITIAL
+ok    SIMULATED  hub disconnect: prompt exit
+ok    SIMULATED  hub stuck: bounded wait, exit
+ok    SIMULATED  slow hub: bounded outbox, nothing lost
+./sensord-sim: door GPIO27: request failed (line busy or no permission?)
+ok    SIMULATED  fatal GPIO errors
+usage: ./sensord-sim [-P ms] [-Q ms] [-H ms] <beam_lo|beam_hi|door> <gen>
+  Run by the hub with its SOCK_SEQPACKET socket on fd 3.
+  -P ms  progress at least this often (1-60000, default 200)
+  -Q ms  assumed kernel queueing margin (0-1000, default 10)
+  -H ms  exit if nothing can be sent this long (1-600000, default 5000)
+usage: ./sensord-sim [-P ms] [-Q ms] [-H ms] <beam_lo|beam_hi|door> <gen>
+  Run by the hub with its SOCK_SEQPACKET socket on fd 3.
+  -P ms  progress at least this often (1-60000, default 200)
+  -Q ms  assumed kernel queueing margin (0-1000, default 10)
+  -H ms  exit if nothing can be sent this long (1-600000, default 5000)
+ok    SIMULATED  usage and setup errors
+182 checks, 0 failed
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+make -C src/hub test
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/hub'
+cc -std=c17 -Wall -Wextra -Werror -O2 -g -I../classifier -I../common -o test_hub test_hub.c
+make -C ../sensord sensord-sim sensord-sim-asan
+make[2]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+make[2]: 'sensord-sim' is up to date.
+cc -std=c17 -Wall -Wextra -Werror -O2 -g -I../common -I../classifier -I../hub -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -o sensord-sim-asan sensord.c line_fake.c
+make[2]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+./test_order
+ok    SYNTHETIC  delayed messages from different workers
+ok    SYNTHETIC  equal timestamps at the safe boundary
+ok    SYNTHETIC  tick at an episode deadline equal to W
+ok    SYNTHETIC  quiet-period completion
+ok    SYNTHETIC  worker failure and restart
+ok    SYNTHETIC  stale messages from an old instance
+ok    SYNTHETIC  queue overflow drops the laggard
+ok    SYNTHETIC  queue overflow drops the flooder
+ok    SYNTHETIC  late reading after T_c advanced
+ok    SYNTHETIC  late reading older than a newer fed one
+ok    SYNTHETIC  timing margin violated before T_c
+ok    SYNTHETIC  late reading before a newer queued one
+ok    SYNTHETIC  protocol errors
+ok    SYNTHETIC  startup timeout, BYE, superseded
+      sizeof(struct ord) = 6664 bytes, queue cap 256
+ok    SYNTHETIC  bounded memory
+1296 checks, 0 failed
+./test_hub ./hub ../sensord/sensord-sim
+ok    SIMULATED  combined flow, classification, clean shutdown
+ok    SIMULATED  worker killed, replaced while the others continue
+ok    SIMULATED  stalled worker killed and replaced
+ok    SIMULATED  malformed message drops the worker
+hub: cannot run worker program /nonexistent/sensord: No such file or directory (build it: make -C src/sensord sensord; or pass -w); retrying with backoff, see /tmp/test_hub.xsdfJD/hub.log
+ok    SIMULATED  worker program fails to start
+ok    SIMULATED  health reports: counts, restart, final report
+ok    SIMULATED  bad -R value refused
+ok    SIMULATED  bad -P and -S values refused
+../sensord/sensord-sim: beam_lo GPIO17: request failed (line busy or no permission?)
+../sensord/sensord-sim: beam_hi GPIO22: request failed (line busy or no permission?)
+../sensord/sensord-sim: door GPIO27: request failed (line busy or no permission?)
+ok    SIMULATED  busy GPIO line named in the log
+ok    SIMULATED  repeated errors logged once, then counted
+ok    SIMULATED  free disk space reported, low-disk warning
+ok    SIMULATED  HELLO from the wrong process dropped
+ok    SIMULATED  log rotation keeps every line once, in order
+331 checks, 0 failed
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/hub'
+make -C tools/sensortest test
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/tools/sensortest'
+cc -std=c17 -Wall -Wextra -Werror -O2 -g  -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
+	-o sensortest-asan sensortest.c timing.c -lgpiod
+cc -std=c17 -Wall -Wextra -Werror -O2 -g  -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
+	-o test_timing test_timing.c timing.c
+./test_timing
+test_timing (SYNTHETIC): ok
+sh ./smoketest.sh
+ok   rejects -i without -p
+ok   rejects interval 0
+ok   rejects negative interval
+ok   rejects non-numeric interval
+ok   rejects trailing junk
+ok   rejects empty interval
+ok   rejects interval above 10000
+ok   rejects overflowing interval
+ok   rejects missing -i value
+ok   rejects unknown option
+ok   rejects two log files
+ok   GPIO17: bias=disabled edges=both consumer="sensortest"
+ok   GPIO22: bias=disabled edges=both consumer="sensortest"
+ok   GPIO27: bias=pull-up edges=both debounce-period=50ms consumer="sensortest"
+ok   initial state printed for all 3 sensors
+ok   log has start marker
+ok   log has edge-events mode line
+ok   log has 3 initial sensor states
+ok   log has stop marker
+ok   clean exit after SIGINT
+ok   GPIO17: input bias=disabled consumer="sensortest"
+ok   GPIO22: input bias=disabled consumer="sensortest"
+ok   GPIO27: input bias=pull-up consumer="sensortest"
+ok   log has start marker (polling)
+ok   log has polling mode line with 10 ms default
+ok   log has 3 initial sensor states (polling)
+ok   log has no edge-event lines (polling)
+ok   log has stop marker (polling)
+ok   clean exit after SIGTERM (polling)
+ok   log has polling mode line with -i 25
+ok   log has second session appended
+ok   clean exit after SIGINT (polling -i 25)
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/tools/sensortest'
+make test: all passed

@@ -1,0 +1,17 @@
+make -C src/classifier
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/classifier'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/classifier'
+make -C src/sensord
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/sensord'
+make -C src/hub
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/src/hub'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/src/hub'
+make -C tools/sensortest
+make[1]: Entering directory '/root/j4-fresh/CS-370-Term-Project/tools/sensortest'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/root/j4-fresh/CS-370-Term-Project/tools/sensortest'
+cd src/hub && ./hub -w ../sensord/sensord -R 2
