@@ -43,6 +43,7 @@ static int checks, failures;
 static const char *hub_bin, *sim_bin;
 static const char *report_s = "3600"; /* -R for the hub under test */
 static const char *limit_kib = "16384"; /* -S for the hub under test */
+static const char *low_mb = "200";      /* -F for the hub under test */
 static char dir[64], log_path[128];
 static int fifo[3] = { -1, -1, -1 };
 static pid_t hub_pid;
@@ -135,7 +136,8 @@ static void start_hub(const char *worker)
 	hub_pid = fork();
 	if (hub_pid == 0) {
 		execl(hub_bin, hub_bin, "-w", worker, "-l", log_path, "-P", "50",
-		      "-R", report_s, "-S", limit_kib, (char *)NULL);
+		      "-R", report_s, "-S", limit_kib, "-F", low_mb,
+		      (char *)NULL);
 		_exit(127);
 	}
 	CHECK(hub_pid > 0);
@@ -473,6 +475,81 @@ static void test_bad_progress_interval(void)
 		refuses("-P", bad[i]);
 	refuses("-S", "0");
 	refuses("-S", "1048577");
+	refuses("-F", "1048577");
+	refuses("-F", "abc");
+}
+
+/* One lost-edge report on beam_lo: blocked, clear, then clear again (the
+ * opposite edge is "missing"), in ONE write so the worker reads them in
+ * one batch. The RESYNC that follows is stamped at the clear edge just
+ * before it, which the worker has not promised past yet. (A repeat right
+ * after a quiet period would be stamped at an older edge, behind the
+ * promise: a timing fault that drops the worker; see DESIGN.md J3.) */
+static void lost_edge_burst(void)
+{
+	struct fake_event fe[3];
+	uint64_t t = now_ns();
+
+	memset(fe, 0, sizeof(fe));
+	for (int i = 0; i < 3; i++) {
+		fe[i].ts_ns = t + (uint64_t)i * 1000;
+		fe[i].rising = i > 0;
+	}
+	CHECK(write(fifo[0], fe, sizeof(fe)) == (ssize_t)sizeof(fe));
+}
+
+/*
+ * J3: a non-fatal ERROR repeated within 1 s is logged once in full, then
+ * counted. SIMULATED: 10 bursts on beam_lo, each making the worker report
+ * lost events (code 5). Expected: one full line, then one "repeated 9 more
+ * times" line about 1 s later; after that window the next one is logged
+ * in full again. The counts must add up to the worker's own lost-edge
+ * total in the final health report.
+ */
+static void test_repeated_errors(void)
+{
+	const char *full = "worker-error beam_lo gen=1 code=5: GPIO17 edge "
+			   "events lost";
+
+	start_hub(sim_bin);
+	CHECK(wait_for(" initial ", 3, 3000));
+	for (int i = 0; i < 10; i++) {
+		lost_edge_burst();
+		msleep(20);
+	}
+	CHECK(wait_for(full, 1, 3000));
+	CHECK(wait_for("worker-error beam_lo gen=1 code=5 repeated 9 more "
+		       "times in the last ", 1, 3000));
+	CHECK(count(full) == 1);
+	msleep(300); /* window closed: the next one is logged in full */
+	lost_edge_burst();
+	CHECK(wait_for(full, 2, 3000));
+	CHECK(stop_hub() == 0);
+	CHECK(count(" more times in the last ") == 1);
+	CHECK(strstr(last_line("health beam_lo "), " lost=11 ") != NULL);
+	CHECK(count("worker-failed beam_lo") == 0); /* not fatal */
+	CHECK(count("timing-fault ") == 0);
+}
+
+/* J3: free space is in every hub report, and below -F a low-disk line
+ * says so (never deleting anything). -F 1048576 (1 TB) forces it. */
+static void test_low_disk(void)
+{
+	const char *l;
+
+	report_s = "1";
+	low_mb = "1048576";
+	start_hub(sim_bin);
+	CHECK(wait_for("low-disk ", 1, 4000));
+	CHECK(stop_hub() == 0);
+	report_s = "3600";
+	low_mb = "200";
+	l = last_line("health hub ");
+	CHECK(strstr(l, " disk_free=") != NULL &&
+	      strstr(l, " disk_free=?") == NULL);
+	CHECK(strstr(last_line("low-disk "), "below the 1048576MB warning "
+		     "level; the hub never deletes logs") != NULL);
+	CHECK(count("low-disk ") == count("health hub ")); /* each report */
 }
 
 /* J3: a busy GPIO line is logged with its meaning, not just code=2.
@@ -712,6 +789,9 @@ int main(int argc, char **argv)
 		{ "bad -R value refused", test_bad_report_interval },
 		{ "bad -P and -S values refused", test_bad_progress_interval },
 		{ "busy GPIO line named in the log", test_busy_line },
+		{ "repeated errors logged once, then counted",
+		  test_repeated_errors },
+		{ "free disk space reported, low-disk warning", test_low_disk },
 		{ "HELLO from the wrong process dropped", test_hello_mismatch },
 		{ "log rotation keeps every line once, in order",
 		  test_log_rotation },
