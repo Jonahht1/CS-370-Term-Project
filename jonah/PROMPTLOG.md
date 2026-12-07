@@ -5,7 +5,7 @@ asked, what the agent did, what I checked against real output, and what
 changed. The raw `.jsonl` transcripts are the full record; quotes here are
 short. The spec asks for 6 to 10 episodes, including one revised plan, one
 rejected diff, one tool-output debugging loop with real hardware evidence,
-and one review of Cole's work. This file covers J1 (worker restart), J2 (health reports), and J3 (readable errors and log retention) so far.
+and one review of Cole's work. This file covers J1 (worker restart), J2 (health reports), J3 (readable errors and log retention), and J4 (build and README).
 
 Lines marked **My judgment** are mine to write: they are what I defend at
 the demo, so the agent does not fill them in.
@@ -485,8 +485,102 @@ Cole say?)_
 
 ---
 
+## Episode 8: J4 build and README, and merging J2 to J4 into main around Cole's work
+
+**Date:** 2026-12-06 to 07. **Commits:** c33fd9a (J2 merge), 9cf7339 (J3
+merge), 7aacca5 (Makefile and README), fb52406 (J4 docs and evidence),
+98d0916 (J4 merge).
+
+### 1. Merging J2 and J3: Cole had pushed in the meantime
+
+I asked the agent to "send J2" and then J3. Before merging it fetched
+GitHub and found main had moved: Cole had pushed five commits (C1 to C4:
+mounting, accuracy trials, edge vs. polling timing, door debounce). So J2
+was no longer a fast-forward. The merge conflicted in `CLAUDE.md` and
+`DESIGN.md` only, on status lines that both of us had edited, for example:
+
+- Cole: "all three sensors are installed at the doorway (C1)"
+- Me: "writes periodic health reports (J2)"
+
+The agent compared each side with the common base word by word and kept
+both changes on every line, e.g. `DESIGN.md` now says the sensors are
+installed **and** lists health reports, and keeps his "27 of 30 correct"
+next to my 4 h 53 min run. It then built and tested the merged tree on the
+Pi **before** committing (classifier 622, sensord 182, hub 1296 + 154
+checks for J2, + 331 for J3, under ASan too), and only then pushed. J3
+conflicted on the same lines and was resolved the same way.
+
+### 2. What I asked for J4, and what was built
+
+"Let's make J4." The roadmap: a top-level `Makefile` (`make`, `make test`,
+`make asan`) and a `README.md` that takes a TA from a clean Pi to the
+running system.
+
+- **`Makefile`:** `make`, `make test`, `make asan`, `make hwtest`,
+  `make run` (options through `HUB_ARGS`), `make clean`. Each target runs
+  the existing component Makefiles; nothing was rewritten. The optional
+  spec targets `memcheck`, `soakcheck`, and `deploy` were left out.
+- **The `pkg-config` problem from episode 3, fixed:** the `sensord` and
+  `sensortest` Makefiles now use
+  `$(or $(shell pkg-config --libs libgpiod 2>/dev/null),-lgpiod)`, so a
+  Pi without `pkg-config` still links. `sensortest`'s Makefile is Cole's;
+  the change is one line and I need to tell him.
+- **`README.md`:** OS (Debian 13, because Debian 12 ships libgpiod v1),
+  wiring, packages, the `gpio` group, build and tests, running (also
+  detached with `setsid`), hub options, reading the log, troubleshooting,
+  and the repository layout.
+
+Before writing it, the agent checked the Pi instead of guessing: Debian
+13, libgpiod 2.2.1, `build-essential libgpiod-dev gpiod` installed, **no
+`pkg-config` and no `git`**, `/dev/gpiochip0` owned by `root:gpio`.
+
+### 3. How it was checked
+
+The done-when is "following the README word for word builds and starts
+the hub". Since the Pi has no `git`, the agent exported the commit with
+`git archive` into an empty folder (no old binaries or logs), and a script
+(`j4fresh.sh`) ran README sections 3 to 5 in order:
+
+```
+make exit=0
+make test: all passed
+make asan: all passed        (622, 182, 1296, 331 checks, 0 failed)
+ACTUAL HARDWARE smoke test passed
+make run exit=0              (hub start, health reports, hub stop)
+```
+
+All of this ran **without `pkg-config`**, which proves the fallback. The
+`make run` log ended with `workers_up=0/3` and `restart of door
+cancelled: hub stopping`: Ctrl+C reaches the workers too (same process
+group), the known behavior from the J1 live session, and nothing was left
+running. Evidence: `evidence/j4-fresh-build-2026-12-07/`.
+
+### 4. What the agent got wrong or could not check
+
+- **One wiring detail is inferred.** The README describes each beam
+  divider as "receiver signal, 100 kΩ, GPIO pin, 100 kΩ, ground". The
+  repo only says "two 100 kΩ resistors as a voltage divider". The agent
+  said so and told me to check it against the board; the README also does
+  not say which Pi pins power the sensors.
+- First draft listed a `cole/` folder that does not exist; it caught that
+  with `ls` and fixed the table.
+- The J4 merge command first failed (`git merge` has no `--author`
+  option) and nothing was merged; it redid it as merge, then commit, and
+  checked the merged tree was identical to the tested branch before
+  pushing.
+- Not covered: a freshly installed OS, Raspberry Pi OS, and a non-root
+  user in the `gpio` group.
+
+**My judgment:** _(TODO: Is the wiring description in the README right
+for our board? Was it right to change Cole's `sensortest` Makefile, even by
+one line, without asking first? Is a `git archive` copy a fair stand-in
+for "a fresh clone on a clean Pi", or should Cole try the README on his
+Pi?)_
+
+---
+
 ## Still needed in this file
 
 - One **rejected diff** (an agent change I turned down, and why).
 - One **review of Cole's work** (what I questioned, his answer, what changed).
-- More episodes as J4 is built, for 6 to 10 in total.
+- There are 8 episodes; the two above would make 10, the spec's maximum (6 to 10).
