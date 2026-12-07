@@ -8,8 +8,8 @@ injected by `j3live.sh` (saved here unchanged; run on the Pi as
 `bash /root/j3live.sh`), with no hand actions. These are short checks of
 error messages and rotation, not accuracy or soak evidence.
 
-Hub built from the `j3-errors-retention` branch (the commit that adds this
-note). The files here are unchanged copies of what the script and the hub
+Hub built from the `j3-errors-retention` branch: sections 1 to 4 from
+commit 09668b2, section 5 from the commit that adds it. The files here are unchanged copies of what the script and the hub
 wrote in the run at 23:52:26 to 23:52:46 UTC; `console.txt` is the script's
 own output. The script was run once before (23:51:57) with the same results;
 that run's files were replaced by this one.
@@ -70,6 +70,19 @@ With a 2 KiB limit and a report every second, the log rotated 6 times
   and the last is `hub stop`, and every one of the 12 health reports has
   all 3 sensor lines (36), so no line was lost at a file boundary.
 
+## 5. Free disk space and the low-disk warning (`j3disk.sh`)
+
+Added after sections 1 to 4, in a second short run at 00:01:21 to 00:01:25
+UTC on 2026-12-07 (`disk.log`, `console-disk.txt`, script `j3disk.sh`).
+`-R 1 -F 1048576` sets the warning level to 1 TB so it must fire:
+
+- Every `health hub` line has `disk_free=118055MB` (MB = 10^6 bytes),
+  which matches `df`'s 112587 MiB.
+- Each of the 4 reports is followed by
+  `low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB
+  warning level; the hub never deletes logs: move or delete old
+  /root/j3-live/disk.log.N files by hand`.
+
 ## Not covered
 
 - Rotation when `link()` fails (for example a file system without hard
@@ -78,5 +91,7 @@ With a 2 KiB limit and a report every second, the log rotated 6 times
 - A real HELLO with the wrong pid or GPIO: only the SIMULATED test
   (`test_hello_mismatch()` in `src/hub/test_hub.c`) checks it, by
   starting the worker from a shell that does not `exec` it.
-- Repeated identical error lines (the 106 `code=5` lines in
-  `evidence/hub-j2-live-flood-2026-12-06.log`) are not rate-limited yet.
+- Collapsing repeated error lines (one full line, then one `repeated N
+  more times` line per second) is tested only with SIMULATED workers
+  (`test_repeated_errors()`); a live flood like the J2 one has not been
+  run again with it.

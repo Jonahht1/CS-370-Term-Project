@@ -1,0 +1,14 @@
+== 5. -R 1 -F 1048576, 3.5 s
+exit=0
+df avail MiB: 112587
+00:01:21.490 hub start pid=7052 worker=../sensord/sensord progress=200ms health=1s log_limit=16384KiB low_disk=1048576MB (classifier thresholds uncalibrated)
+00:01:22.502 health hub uptime=1s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=
+00:01:22.502 low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+00:01:23.503 health hub uptime=2s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=
+00:01:23.503 low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+00:01:24.504 health hub uptime=3s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=
+00:01:24.504 low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+00:01:24.990 health hub uptime=3s rss=1584kB cpu=0ms disk_free=118055MB workers_up=3/3 restarts_total=0 episodes=0 human=0 pet=0 brief=0 uncertain=0 degraded=0 applied=3 timing_faults=0 invalidations=
+00:01:24.990 low-disk 118055MB free for /root/j3-live/disk.log, below the 1048576MB warning level; the hub never deletes logs: move or delete old /root/j3-live/disk.log.N files by hand
+health hub=4 low-disk=4
+nothing left running
