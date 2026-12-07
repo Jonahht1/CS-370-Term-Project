@@ -6,8 +6,12 @@
 CC      ?= gcc
 CFLAGS  := -std=c17 -Wall -Wextra -Werror -O2 -g -I../common -I../classifier -I../hub
 ASAN    := -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-GPIOD_CFLAGS := $(shell pkg-config --cflags libgpiod 2>/dev/null)
-GPIOD_LIBS   := $(shell pkg-config --libs libgpiod 2>/dev/null)
+# libgpiod flags from pkg-config; without pkg-config (it is not always
+# installed) fall back to the Debian defaults: headers in /usr/include and
+# -lgpiod. Before, a missing pkg-config silently gave empty flags and the
+# real worker failed to link.
+GPIOD_CFLAGS ?= $(shell pkg-config --cflags libgpiod 2>/dev/null)
+GPIOD_LIBS   ?= $(or $(shell pkg-config --libs libgpiod 2>/dev/null),-lgpiod)
 
 WORKER_HDRS := line.h ../common/msg.h ../classifier/classifier.h
 ORDER_SRCS  := ../hub/order.c ../classifier/classifier.c
