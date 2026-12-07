@@ -571,11 +571,10 @@ running. Evidence: `evidence/j4-fresh-build-2026-12-07/`.
 - Not covered: a freshly installed OS, Raspberry Pi OS, and a non-root
   user in the `gpio` group.
 
-**My judgment:** _(TODO: Is the wiring description in the README right
-for our board? Was it right to change Cole's `sensortest` Makefile, even by
-one line, without asking first? Is a `git archive` copy a fair stand-in
-for "a fresh clone on a clean Pi", or should Cole try the README on his
-Pi?)_
+**My judgment:** A fresh copy on a separate computer is a fair test: the
+Makefile only needs the files to run, not git. _(TODO: Is the wiring
+description in the README right for our board? Was it right to change
+Cole's `sensortest` Makefile, even by one line, without asking first?)_
 
 ---
 
