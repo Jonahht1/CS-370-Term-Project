@@ -5,7 +5,7 @@ asked, what the agent did, what I checked against real output, and what
 changed. The raw `.jsonl` transcripts are the full record; quotes here are
 short. The spec asks for 6 to 10 episodes, including one revised plan, one
 rejected diff, one tool-output debugging loop with real hardware evidence,
-and one review of Cole's work. This file covers J1 (worker restart) and J2 (health reports) so far.
+and one review of Cole's work. This file covers J1 (worker restart), J2 (health reports), and J3 (readable errors and log retention) so far.
 
 Lines marked **My judgment** are mine to write: they are what I defend at
 the demo, so the agent does not fill them in.
@@ -361,8 +361,132 @@ loudly, for example with a warning when overflows go up?)_
 
 ---
 
+## Episode 7: J3 readable errors and log retention, and a finding in the ordering rules
+
+**Date:** 2026-12-06 to 07. **Branch:** `j3-errors-retention`, built on
+J2. **Commits:** 09668b2 (errors and rotation), 21e3414 (docs and live
+evidence), fc14f36 (repeat collapsing and disk space), 49706a0 (docs), and
+the commit that adds this episode.
+
+### 1. What I asked, and what I decided
+
+After J2, I asked "what is J3?", then "start J3". The roadmap
+(`DESIGN.md` section 9) asked for one readable line for a missing worker,
+a busy GPIO line, and a bad `-P`; a check of each HELLO's pid and GPIO; and
+a log retention policy that never deletes required evidence.
+
+The agent picked the retention policy itself and said so up front:
+**split the log at a size limit, never delete or overwrite.** It noted the
+roadmap's example ("keep a fixed number") would eventually delete old
+files, which could include a soak log.
+
+### 2. What was built (first pass)
+
+In `src/hub/hub.c`:
+
+- **Missing worker:** the child sends `errno` back to the hub on a
+  close-on-exec pipe if `execv()` fails (a successful exec closes the pipe,
+  so the hub reads end-of-file). The log gets `worker-exec-failed beam_lo
+  gen=1: cannot run worker program ./no-such-worker: No such file or
+  directory`, and the terminal gets one line saying how to fix it. Before:
+  only `status=127`.
+- **Error codes named:** `code=2 fatal: GPIO22 line request refused: line
+  busy (sensortest, gpiomon, or another hub running?) or no permission`.
+  `code=2 fatal` stays unchanged so old searches still match.
+- **`-P` checked:** 1 to 1500 ms, refused with one line and exit 2 before
+  anything starts. The upper limit is the agent's: workers slower than half
+  the 3 s stall timeout could be killed as stalled.
+- **HELLO pid and GPIO checked** against what the hub started; a mismatch
+  is logged as `hello-mismatch` and handled as a protocol error.
+- **Rotation (`-S` KiB, default 16 MiB):** before a line would pass the
+  limit, `fsync`, then `link()` the log to the first free `hub.log.N`
+  (`link()` fails instead of overwriting), remove the old name, `fsync` the
+  directory, and open a new 0600 log whose first line is
+  `log-continued from hub.log.N`.
+
+### 3. Debugging loop: three of the agent's own mistakes, caught by tests
+
+1. **Tests didn't run the new code.** The first Pi run still said 154
+   checks. The agent's `rsync --exclude 'hub'` (meant for the binary) also
+   skipped the whole `src/hub` folder. It checked file checksums on both
+   machines and forced a rebuild.
+2. **Time went backwards across files.** `test_log_rotation()` failed
+   `back == 0`: the line that triggered a rotation was timestamped before
+   the `log-continued` line, but written after it. Fix: format the line
+   again after rotating (`va_copy`).
+3. **ASan build failed** on a gcc truncation warning (`char p_ms[16]` for
+   `%lu`); widened to 24.
+
+Then: classifier 622, sensord 182, hub 1296 + 283 checks, under ASan and
+in 3 repeat runs.
+
+### 4. Live checks on my Pi (scripted, `evidence/hub-j3-live-2026-12-06/`)
+
+`j3live.sh` ran the real hub and real workers: `-w ./no-such-worker`,
+GPIO22 held by `gpiomon`, four bad `-P` values, and `-S 2 -R 1` for 12 s.
+Each fault gave one readable line, and the 2 KiB run rotated 6 times:
+72 lines, 72 unique, never backwards, every health report complete across
+file boundaries, every file 0600. The agent ran the script a second time
+with its output going to a file, so `console.txt` is a copy of real output,
+not something retyped.
+
+### 5. "What do you recommend?", and the second pass
+
+I asked what J3 still didn't do. The agent named two gaps: repeated
+identical error lines (the 106 `code=5` lines from the J2 flood), and
+disk use, since nothing is ever deleted. Its advice: collapse repeated
+**error** lines but never limit **reading** lines (they are evidence),
+show free disk space and warn instead of deleting, and skip a 7-day
+deletion rule. It pointed out most of the flood's 171 KB was readings, so
+the real fix for floods is mounting the beams (Cole's C1). I said add both.
+
+- A non-fatal error repeated within 1 s is logged once, then as one line:
+  `worker-error beam_lo gen=1 code=5 repeated 9 more times in the last
+  1031ms`. Fatal errors are always logged in full.
+- Every `health hub` line has `disk_free=`, and below `-F` MB (default 200)
+  each report adds a `low-disk` line saying to move or delete old logs by
+  hand. Live: `disk_free=118055MB`, matching `df`'s 112587 MiB.
+
+### 6. The finding (a question for Cole, not fixed)
+
+The first version of `test_repeated_errors()` sent a repeated edge right
+after the worker's `INITIAL` reading. Instead of a `code=5` line, the log
+showed:
+
+```
+reading beam_lo gen=1 seq=3 resync unknown t=23417.041779818
+timing-fault beam_lo gen=1 seq=3 ... promise=23417.041842448 ... affects_results=yes
+worker-failed beam_lo gen=1 reason=timing
+```
+
+`sensord` stamps the `RESYNC unknown` at its last good edge. After a quiet
+period that is older than the progress promise it already sent, so the
+ordering module calls it a timing fault and drops the worker. The agent
+connected this to the J2 flood, where beam_lo failed with
+`reason=timing` and 92 timing faults. It changed the test to send each
+lost edge right after a fresh edge (one `write()` of 3 records), and wrote
+the finding and two possible fixes in `DESIGN.md` (J3 status) instead of
+changing `sensord` or `order.c`, since both are part of the ordering
+contract Cole and I share.
+
+### 7. Results and what is not covered
+
+- Hub process tests: 331 checks, 0 failed, under ASan too, and in 3 repeat
+  runs.
+- Not covered: a test where `link()` fails; a live flood with repeat
+  collapsing (SIMULATED only); a HELLO mismatch from a real worker
+  (SIMULATED only).
+
+**My judgment:** _(TODO: Is "never delete, warn on low disk" the right
+retention policy for a device in someone's home, or should it delete old
+logs after the course? Is 1500 ms the right `-P` limit? Should the RESYNC
+timestamp change in `sensord`, or should `order.c` accept it, and what did
+Cole say?)_
+
+---
+
 ## Still needed in this file
 
 - One **rejected diff** (an agent change I turned down, and why).
 - One **review of Cole's work** (what I questioned, his answer, what changed).
-- More episodes as J2 to J4 are built, for 6 to 10 in total.
+- More episodes as J4 is built, for 6 to 10 in total.
