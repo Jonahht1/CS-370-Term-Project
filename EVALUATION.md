@@ -76,3 +76,68 @@ With the filter on, all five cycles registered as exactly ten transitions, and t
 - The raw run has one unexplained repeated closing during the pause.
 
 Details and raw evidence: [C4 note](evidence/c4-door-debounce-20261206.md).
+
+## Worker failure and recovery (Mechanism E)
+
+### How a failure is handled
+
+Each sensor has its own `sensord` worker process, connected to the hub by its own Unix-domain socket. When a worker dies:
+
+1. **The hub notices.** The worker's end of the socket closes when the process dies, so the hub's next `recv()` returns end-of-file and the hub logs `worker-failed <sensor> gen=N reason=exited`. It also collects the dead process with `waitpid()` and logs how it ended (`worker-exit ... signal=9`). A worker that hangs instead of dying is caught by a 3 s timeout with no progress message (`reason=stall`), and one that fails but keeps running is sent SIGKILL 3 s after failing.
+2. **The sensor becomes unavailable.** The hub tells the classifier the sensor is **unknown** from the last time the worker promised it had sent everything (`unavailable ... unknown from t=...`). No made-up state is fed in. The other two workers keep running and their readings keep being classified. An episode that overlaps the gap is labeled `uncertain` and marked `DEGRADED`.
+3. **A replacement starts.** Once the old process is collected, the hub waits a backoff delay (0.5 s the first time, doubling to at most 30 s if the sensor keeps failing, and back to 0.5 s after a worker has run 60 s). It then starts a new worker with the next generation number (`gen`) on a new socket. Late messages from the old generation are discarded.
+4. **The sensor is back.** The replacement reads the line's current level and sends an `initial` reading. From that reading on, the classifier uses the sensor again.
+
+### Results: `kill -9` of a live worker
+
+Two live runs on Jonah's Pi with the real workers and sensors (beams on the bench, not mounted). Each time the upper-beam worker (`beam_hi`) was killed with `kill -9` while the hub was running.
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Kill (`kill -9`) | 17:40:01.214 | 18:07:27.869 |
+| Hub detected it (`worker-failed`) | +1 ms | +1 ms |
+| Restart delay used | 500 ms | 500 ms |
+| Replacement started (gen 2, new pid) | +515 ms | +626 ms |
+| **First reading from the replacement** | **+526 ms** | **+637 ms** |
+| Sensor unknown to the classifier (from last promise to the new `initial`) | 0.71 s | 0.78 s |
+| Other workers (beam_lo, door) | same pid, no failures | same pid, no failures |
+
+Both are well inside our 10 s recovery target (DESIGN.md section 6). Run 2, from the 27-minute live session (2026-12-06; the date and the hub's monotonic time are trimmed from each line):
+
+```
+18:07:27.870 worker-failed beam_hi gen=1 reason=exited unknown_from=2392.797550331 kill=no
+18:07:27.870 unavailable beam_hi gen=1: classifier sees it as unknown from t=2392.797550331
+18:07:27.974 worker-exit beam_hi gen=1 pid=2925 signal=9
+18:07:27.979 restart-scheduled beam_hi after gen=1 backoff=500ms
+18:07:28.495 worker-started beam_hi gen=2 pid=3022
+18:07:28.495 restarted beam_hi gen=1->2 pid=3022 restarts=1
+18:07:28.506 reading beam_hi gen=2 seq=1 initial clear t=2393.581258331 rx=2393.591333071
+```
+
+Classification continued afterwards with the new worker: the next two episodes were `#69 human-sized` (both beams, 18:07:57) and `#70 pet-sized` (lower beam only, 18:08:16).
+
+### Results: repeated and unusual failures
+
+Scripted runs on the same Pi (`evidence/hub-j1-stress-2026-12-06.md`), with no hand actions:
+
+| Fault injected | What the hub did |
+|---|---|
+| Upper-beam GPIO line held by another program, so every new worker failed at once (`code=2 fatal`) | Waited 0.5, 1, 2, 4, 8, then 16 s between attempts (no tight loop). The line was released at 18:17:52; the next attempt at 18:18:04 got it and sent its `initial` reading 11 ms later. |
+| Every worker killed as soon as it started, for 150 s (30 kills) | Delays grew to the 30 s cap and stayed there; all three sensors recovered afterwards. Hub before and after: 7 open files, 3 children, 0 zombies, 1600 kB RSS. No leak. |
+| A worker that closes its socket but keeps running | Detected 5 ms after it started; SIGKILLed 3.006 s later (`still running 3006ms after failing; SIGKILL`), then replaced. |
+| A kill after the workers had run for 65 s | Restart delay back to 500 ms: the 60 s reset works. |
+
+The health reports (added in J2) also show a failure while it is happening. In a 36 s run with 10 s reports, a planned kill of the upper-beam worker showed up as `health beam_hi down gen=4 pid=0 restart_count=3` with `workers_up=2/3`, and the next report as `health beam_hi up gen=5 pid=4733 restart_count=4` (`evidence/hub-j2-health-2026-12-06.md`; the restart count was already 3 because of an unrelated edge flood from a loose beam).
+
+### Result in the 48-hour soak
+
+_Pending: the planned `kill -9` of the upper-beam worker during the soak on Cole's mounted Pi. To be added with its time and log lines._
+
+### Limitations
+
+- The live kills were on Jonah's Pi with the beams on the bench, not mounted, and nobody was in the doorway during the gap. That an episode overlapping the gap is labeled `uncertain` and `DEGRADED` is shown only by a SIMULATED test (`test_worker_exit_others_continue` in `src/hub/test_hub.c`).
+- After a long fault, recovery can take up to the 30 s delay cap instead of under 1 s: in the busy-line run the line was free at 18:17:52 but the worker only came back at 18:18:04. The 10 s target holds for a single crash, not after repeated failures.
+- When a worker reports lost edges after a quiet period, the hub currently treats the report as a timing fault and drops that worker (it is then restarted as above). This is an open question in DESIGN.md (J3 status).
+- Two live kills of one sensor are a small sample; the soak kill adds a third. A retry after a `socketpair` or `fork` failure is in the code but was not tested.
+
+Evidence: [first kill](evidence/hub-j1-restart-2026-12-06.md), [live session](evidence/hub-j1-live-session-2026-12-06.md), [stress runs](evidence/hub-j1-stress-2026-12-06.md), [health reports](evidence/hub-j2-health-2026-12-06.md).
