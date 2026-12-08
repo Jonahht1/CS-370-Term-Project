@@ -57,6 +57,7 @@ The deliverable is a Raspberry Pi device with at least two sensors, running soft
 ## Current code
 
 - `tools/beamtest/`: original single-beam test (GPIO17), kept as a reference.
+- `tools/hubview/` (Jonah, 2026-12-07): `hubview.py` follows a hub log and prints it as readable colored events (failures, restarts with recovery time, episodes, one status line per health report); `demo.sh` starts the hub if none is running, then the viewer. Python, display only: it reads the log and is not part of any graded mechanism.
 - `tools/sensortest/`: monitors all three sensors in one libgpiod v2 line request and appends timestamped state changes to a persistent log (`events.log` by default, gitignored; fsync'd after each batch). Two input modes for Mechanism B:
   - default, edge events: kernel edge detection and timestamps, 50 ms kernel debounce on the door.
   - `-p [-i ms]`, polling: no edge detection; reads the levels every 1–10000 ms (default 10) and logs only changes, tagged `polled`. Timestamps are when a change was observed, not when it happened. Short changes between samples can be missed. The door uses a 50 ms software debounce, so its timestamps include the confirmation wait. Each session's `mode` line in the log records the mode and interval.

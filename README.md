@@ -130,6 +130,14 @@ with the wall-clock time and the hub's monotonic time. Useful lines:
 | `log-continued from hub.log.3` | first line after the log was split |
 | `low-disk ...` | free space is below `-F`; the hub never deletes logs |
 
+**Readable live view.** `tools/hubview/demo.sh` starts the monitor (if
+it is not already running) and shows its log as plain, colored events:
+sensor names, worker failures and restarts with the measured recovery
+time, classified episodes, and a status line from each health report.
+Ctrl+C stops the view only; stop the monitor with `pkill -TERM -x hub`.
+To watch an existing log: `python3 tools/hubview/hubview.py src/hub/hub.log`.
+It only reads the log.
+
 When the log reaches the `-S` size it is renamed to the next free
 `hub.log.N` (higher N is newer) and a new `hub.log` starts. **The hub never
 deletes or overwrites a log**: move or delete old `hub.log.N` files by
@@ -154,6 +162,7 @@ hand. Policy: `DESIGN.md` section 4.
 | `src/classifier/` | the person/pet classifier (pure C) | Cole |
 | `src/common/msg.h` | the worker-to-hub message | Cole |
 | `tools/sensortest/` | single-process sensor logger; edge vs. polling comparison (Mechanism B) | Cole |
+| `tools/hubview/` | readable live view of the hub log, for demos (Python, display only) | Jonah |
 | `tools/beamtest/` | the first single-beam test, kept for reference | Cole |
 | `evidence/` | raw logs and notes from every test on the Pi | both |
 | `jonah/` | Jonah's PROMPTLOG | Jonah |
