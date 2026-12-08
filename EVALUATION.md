@@ -131,13 +131,40 @@ The health reports (added in J2) also show a failure while it is happening. In a
 
 ### Result in the 48-hour soak
 
-_Pending: the planned `kill -9` of the upper-beam worker during the soak on Cole's mounted Pi. To be added with its time and log lines._
+Cole ran the planned fault on his mounted Pi during the soak: at 2026-12-07 20:30:17 (local), about 23.5 h into the run, he sent `kill -9` to the upper-beam worker (pid 46945). This was a live run with mounted sensors, not a bench test. Times are measured from the hub's `worker-failed` line, because the kill time was only recorded to the second:
+
+| Step | Time after the hub detected the failure |
+|---|---|
+| Hub detected it (`worker-failed`, `unavailable`) | 0 ms |
+| Restart scheduled (500 ms delay) | +6 ms |
+| Replacement started (gen 9, pid 48764) | +600 ms |
+| **First reading from the replacement** | **+611 ms** |
+| Sensor unknown to the classifier (from last promise to the new `initial`) | 0.79 s |
+| Other workers (beam_lo, door) | not restarted by the kill |
+
+```
+20:30:17.015 worker-failed beam_hi gen=8 reason=exited unknown_from=119225.491495324 kill=no
+20:30:17.015 unavailable beam_hi gen=8: classifier sees it as unknown from t=119225.491495324
+20:30:17.015 worker-exit beam_hi gen=8 pid=46945 signal=9
+20:30:17.021 restart-scheduled beam_hi after gen=8 backoff=500ms
+20:30:17.615 worker-started beam_hi gen=9 pid=48764
+20:30:17.615 restarted beam_hi gen=8->9 pid=48764 restarts=8
+20:30:17.626 reading beam_hi gen=9 seq=1 initial clear t=119226.277609911 rx=119226.287679302
+20:31:18.329 reading beam_hi gen=9 seq=306 edge blocked t=119286.991177546 rx=119286.991231638
+20:31:18.357 reading beam_hi gen=9 seq=308 edge clear t=119287.019377202 rx=119287.019410090
+```
+
+The last two lines are Cole blocking and clearing the upper beam by hand a minute later: the new worker reported real edges. This matches the bench runs (first reading 526 ms and 637 ms after the kill).
+
+`gen=8` and `restarts=8` mean the upper-beam worker had already been replaced 7 times during the soak before this planned kill. Those were not planned. Their cause will be taken from the full soak log when the run ends.
+
+Evidence: [screenshot and transcribed lines](evidence/soak-kill-2026-12-07/). The lines above are typed from Cole's screenshot; the raw soak log will be added when the soak ends.
 
 ### Limitations
 
 - The live kills were on Jonah's Pi with the beams on the bench, not mounted, and nobody was in the doorway during the gap. That an episode overlapping the gap is labeled `uncertain` and `DEGRADED` is shown only by a SIMULATED test (`test_worker_exit_others_continue` in `src/hub/test_hub.c`).
 - After a long fault, recovery can take up to the 30 s delay cap instead of under 1 s: in the busy-line run the line was free at 18:17:52 but the worker only came back at 18:18:04. The 10 s target holds for a single crash, not after repeated failures.
 - When a worker reports lost edges after a quiet period, the hub currently treats the report as a timing fault and drops that worker (it is then restarted as above). This is an open question in DESIGN.md (J3 status).
-- Two live kills of one sensor are a small sample; the soak kill adds a third. A retry after a `socketpair` or `fork` failure is in the code but was not tested.
+- Three live kills of one sensor (two on the bench, one in the soak) are a small sample. A retry after a `socketpair` or `fork` failure is in the code but was not tested.
 
 Evidence: [first kill](evidence/hub-j1-restart-2026-12-06.md), [live session](evidence/hub-j1-live-session-2026-12-06.md), [stress runs](evidence/hub-j1-stress-2026-12-06.md), [health reports](evidence/hub-j2-health-2026-12-06.md).

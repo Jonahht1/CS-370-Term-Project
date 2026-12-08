@@ -1,0 +1,20 @@
+# TRANSCRIBED from screenshot.png (Cole's terminal on door-monitor, 2026-12-07 20:31).
+# Not the raw log: the raw soak log (evidence/soak-20261206-210244/hub.log on Cole's Pi)
+# will be added when the soak ends. Lines copied character for character.
+$ ps --ppid 27096 -o pid,args
+  27101 ./src/sensord/sensord -P 200 door 1
+  46944 ./src/sensord/sensord -P 200 beam_lo 5
+  46945 ./src/sensord/sensord -P 200 beam_hi 8
+fault-note.txt:
+2026-12-07T20:30:17-07:00 Deliberate fault: SIGKILL sent to beam_hi worker PID 46945
+grep 'beam_hi' hub.log (last lines):
+2026-12-07 20:25:19.113 [mono 118927.775513709] reading beam_hi gen=8 seq=46917 edge clear t=118927.775487153 rx=118927.775511598
+2026-12-07 20:30:17.015 [mono 119225.677016080] worker-failed beam_hi gen=8 reason=exited unknown_from=119225.491495324 kill=no
+2026-12-07 20:30:17.015 [mono 119225.677086375] unavailable beam_hi gen=8: classifier sees it as unknown from t=119225.491495324
+2026-12-07 20:30:17.015 [mono 119225.677156652] worker-exit beam_hi gen=8 pid=46945 signal=9
+2026-12-07 20:30:17.021 [mono 119225.682877312] restart-scheduled beam_hi after gen=8 backoff=500ms
+2026-12-07 20:30:17.615 [mono 119226.276989789] worker-started beam_hi gen=9 pid=48764
+2026-12-07 20:30:17.615 [mono 119226.277031177] restarted beam_hi gen=8->9 pid=48764 restarts=8
+2026-12-07 20:30:17.626 [mono 119226.287683061] reading beam_hi gen=9 seq=1 initial clear t=119226.277609911 rx=119226.287679302
+2026-12-07 20:31:18.329 [mono 119286.991238009] reading beam_hi gen=9 seq=306 edge blocked t=119286.991177546 rx=119286.991231638
+2026-12-07 20:31:18.357 [mono 119287.019414923] reading beam_hi gen=9 seq=308 edge clear t=119287.019377202 rx=119287.019410090
