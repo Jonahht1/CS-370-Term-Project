@@ -156,15 +156,46 @@ Cole ran the planned fault on his mounted Pi during the soak: at 2026-12-07 20:3
 
 The last two lines are Cole blocking and clearing the upper beam by hand a minute later: the new worker reported real edges. This matches the bench runs (first reading 526 ms and 637 ms after the kill).
 
-`gen=8` and `restarts=8` mean the upper-beam worker had already been replaced 7 times during the soak before this planned kill. Those were not planned. Their cause will be taken from the full soak log when the run ends.
+`gen=8` and `restarts=8` mean the upper-beam worker had already been replaced 7 times before this planned kill. None of those were planned. The full soak log shows the cause: each of the 12 unplanned restarts in the run (8 upper beam, 4 lower beam) followed a `resync unknown` reading stamped with the time of that worker's last good edge, often hours old, and older than the time it had already promised. The hub treats that as a timing fault and drops the worker (see Limitations). For example:
 
-Evidence: [screenshot and transcribed lines](evidence/soak-kill-2026-12-07/). The lines above are typed from Cole's screenshot; the raw soak log will be added when the soak ends.
+```
+21:25:47.203 reading beam_hi gen=3 seq=50 edge clear t=36155.860673452 rx=36155.864792130
+23:52:30.713 reading beam_hi gen=3 seq=44022 resync unknown t=36155.860673452 rx=44959.374946907
+23:52:30.713 timing-fault beam_hi gen=3 seq=44022 t=36155.860673452 promise=44959.326870788 classifier=44959.235333951 affects_results=yes
+23:52:30.713 worker-failed beam_hi gen=3 reason=timing unknown_from=44959.235333951 kill=yes
+23:52:31.320 reading beam_hi gen=4 seq=1 initial clear t=44959.972272811 rx=44959.982350168
+```
+
+Every one of these was recovered the same way as the planned kill, with a 500 ms delay, except the second fault 2 s after the first (1000 ms). 9 of the 13 timing faults also invalidated episodes that had already been decided. A 13th RESYNC (lower beam, 08:38) was also a timing fault but did not affect results, so that worker was not dropped.
+
+Evidence: [raw soak log](evidence/soak-20261206-210244/hub.log) (Cole's run, unchanged), and [screenshot](evidence/soak-kill-2026-12-07/). The kill lines above were first typed from Cole's screenshot; all 10 match the raw log exactly.
 
 ### Limitations
 
 - The live kills were on Jonah's Pi with the beams on the bench, not mounted, and nobody was in the doorway during the gap. That an episode overlapping the gap is labeled `uncertain` and `DEGRADED` is shown only by a SIMULATED test (`test_worker_exit_others_continue` in `src/hub/test_hub.c`).
 - After a long fault, recovery can take up to the 30 s delay cap instead of under 1 s: in the busy-line run the line was free at 18:17:52 but the worker only came back at 18:18:04. The 10 s target holds for a single crash, not after repeated failures.
-- When a worker reports lost edges after a quiet period, the hub currently treats the report as a timing fault and drops that worker (it is then restarted as above). This is an open question in DESIGN.md (J3 status).
+- When a worker reports lost edges after a quiet period, its `resync unknown` reading is stamped at its last good edge, which is older than what it already promised. The hub treats that as a timing fault and drops the worker (it is then restarted as above). This was an open question in DESIGN.md (J3 status); the soak confirmed it happens on real sensors: 12 of the 13 restarts in 48.9 h. Recovery worked each time, but each one made the sensor unknown for about a second and could invalidate decided episodes. Not fixed.
 - Three live kills of one sensor (two on the bench, one in the soak) are a small sample. A retry after a `socketpair` or `fork` failure is in the code but was not tested.
 
 Evidence: [first kill](evidence/hub-j1-restart-2026-12-06.md), [live session](evidence/hub-j1-live-session-2026-12-06.md), [stress runs](evidence/hub-j1-stress-2026-12-06.md), [health reports](evidence/hub-j2-health-2026-12-06.md).
+
+## 48-hour soak: CPU and memory
+
+Cole ran the hub on his mounted Pi from 2026-12-06 21:02:44 to 2026-12-08 21:57:38 (48 h 55 min), with live sensors and health reports every 15 minutes (`-R 900`). It ended with an orderly stop: SIGTERM, every worker sent BYE and exited with status 0, then `hub stop`. The 197 health reports give the memory (RSS from `/proc/<pid>/status`) and CPU time (from `/proc/<pid>/stat`) of the hub and each worker. The graphs below are drawn from those lines by `tools/soakplot/soakplot.py`; the numbers are in [soak-health.csv](evidence/soak-20261206-210244/graphs/soak-health.csv).
+
+![Memory of the hub and each worker during the soak](evidence/soak-20261206-210244/graphs/soak-memory.png)
+
+**Memory does not grow.** The hub stayed between 1584 and 1616 kB for the whole run and ended 16 kB below where it started. The workers stayed between 1472 and 1600 kB. The steps are 16 to 64 kB and go down as often as up; they are not growth. A leak would show as a line that keeps rising; none does. The same held in the 4 h 53 min J2 run (`evidence/hub-j2-health-2026-12-06.md`).
+
+![CPU use of the hub and each worker during the soak](evidence/soak-20261206-210244/graphs/soak-cpu.png)
+
+**CPU use is tiny and flat.** Each point is the CPU time used in a 15-minute interval, as a percent of one core. The hub used 32.4 s of CPU in 48.9 h (0.018% of one core on average, never above 0.03% in any interval). Each worker used about 0.005–0.01%: the door worker, which ran the whole time without a restart, used 11.8 s in total. The hub goes up and down between intervals but does not climb over the run. Workers' values look stepped because the kernel counts CPU time in 10 ms ticks. Intervals in which a worker was replaced are left out, because the new process's counter starts from zero.
+
+What else the soak showed:
+
+- 354 episodes classified: 185 human-sized, 89 pet-sized, 41 brief, 39 uncertain, 5 degraded. Accuracy in the soak was not checked; nobody labeled these passes.
+- 13 worker restarts: 1 planned `kill -9` (above) and 12 from the RESYNC timing fault (Limitations above). All workers were up at every one of the 197 reports, and the door worker kept its first process for the whole run.
+- No queue overflows (`overflows=0`), so the edge-flood drop seen in the J2 bench run did not happen here.
+- The log reached 494 KiB, far below the 16 MiB rotation size, so it never rotated, and the free disk space stayed at 13.6 GB.
+
+Evidence: [raw soak log and setup](evidence/soak-20261206-210244/) (Cole's run, unchanged; `setup.txt` holds the commit, kernel and command).

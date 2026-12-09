@@ -120,7 +120,7 @@ Implemented and tested:
 - **Bench checks:** hand-operated runs on the Pi with the real workers and sensors (`evidence/hub-bench-2026-12-03.md`): one lower-beam block gave `pet-sized`, one both-beam block gave `human-sized`, door changes were logged, and every worker stopped cleanly. This is integration evidence, not doorway accuracy (the beams were not mounted yet) and not long-term reliability.
 - **Live restart checks (2026-12-06):** `evidence/hub-j1-restart-2026-12-06.md`, `evidence/hub-j1-live-session-2026-12-06.md`. `kill -9` of the live beam_hi worker: failure detected within 1 ms, sensor marked unavailable, gen 2 started after the 0.5 s backoff, and its first reading arrived 0.53 s and 0.64 s after the kill in two runs, while beam_lo and door kept their workers.
 
-**Not implemented yet (see Section 9):** the 48-hour run, and a decision on the RESYNC timing fault (J3 status). The top-level build is in place (J4).
+**48-hour run done** (Cole, 2026-12-06 to 12-08, 48 h 55 min, orderly stop; `EVALUATION.md`, `evidence/soak-20261206-210244/`): memory flat, CPU under 0.03% of one core. It confirmed the RESYNC timing fault on real sensors: 12 of its 13 restarts. **Not implemented yet (see Section 9):** a decision on the RESYNC timing fault (J3 status). The top-level build is in place (J4).
 
 `sensortest` stays as our diagnostic and Mechanism B comparison tool. Ownership of the remaining work is a proposal (Section 7).
 

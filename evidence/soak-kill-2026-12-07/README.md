@@ -13,3 +13,5 @@ The raw soak log replaces `lines.txt` as the evidence when the soak ends.
 SHA-256:
     31998e2400494609c43c06407d06d60eb19dfc0fcc26b812ff5f9c1c317ee961  evidence/soak-kill-2026-12-07/screenshot.png
     abb0d17e4f5cde27541d660c12efd5968451521704e83695785ea48f2a894335  evidence/soak-kill-2026-12-07/lines.txt
+
+The raw log is now in `evidence/soak-20261206-210244/hub.log`; all 10 typed lines match it exactly.

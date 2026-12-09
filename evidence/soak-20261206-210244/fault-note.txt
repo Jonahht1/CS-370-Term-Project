@@ -1,0 +1,1 @@
+2026-12-07T20:30:17-07:00 Deliberate fault: SIGKILL sent to beam_hi worker PID 46945
