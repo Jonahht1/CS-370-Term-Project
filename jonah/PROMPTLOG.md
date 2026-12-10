@@ -52,8 +52,11 @@ repeated 3 more times). Live `kill -9` of the beam_hi worker recovered in
 **Gaps the agent named:** the 30 s cap is not exercised by a test, and the
 `socketpair`/`fork` retry path is in the code but untested.
 
-**My judgment:** _(TODO: is the `test_malformed_message` change a fair
-replacement or a weakened test? Why? Would I change the backoff numbers?)_
+**My judgment:** The `test_malformed_message` change is fair: it still
+checks that every garbage message gets the worker killed. I made the wait
+grow because if a sensor still can't be reached after 0.5 s and then 1 s,
+it's most likely a hardware problem. Backing off stops the hub from checking
+it so rapidly, which saves CPU and keeps the log from filling up.
 
 ---
 
@@ -72,8 +75,8 @@ reachable off campus.
 locally, and run every test on the Pi. I also decided to commit locally
 only, not push to GitHub, until it was verified.
 
-**My judgment:** _(TODO: what this says about where to develop and test
-from now on.)_
+**My judgment:** From now on the Mac only compiles the code, and all
+testing happens on the Pi.
 
 ---
 
@@ -108,8 +111,10 @@ installed (`--no-install-recommends`), so the link flags were silently
 empty. Fix for now: `make sensord GPIOD_LIBS=-lgpiod`, without installing
 another package. Recorded in `CLAUDE.md` as a README/Makefile item (J4).
 
-**My judgment:** _(TODO: what I would check first next time; should the
-Makefile fail loudly when pkg-config is missing?)_
+**My judgment:** Next time, I would first make sure the Pi is on the same
+Wi-Fi network, and make sure the agent knows which OS the Pi is running. The
+Makefile should keep the fallback to `-lgpiod` instead of failing when
+`pkg-config` is missing.
 
 ---
 
@@ -140,8 +145,10 @@ limit (`TIMED-OUT`, labeled `uncertain`).
 only gave `uncertain` (#64), all matching the rules. beam_hi still flickers
 in 2 to 5 ms bursts, which I noted for Cole's mounting (C1).
 
-**My judgment:** _(TODO: what I learned about reading the log, and whether
-the 30 s timeout or no debounce on the beams is the right choice.)_
+**My judgment:** I learned to follow the log by reading it several times and
+talking myself through the chain of events. The 30 s timeout is the right
+choice: a person standing right in a beam's path for 30 seconds is rare. The
+beams should be solidly mounted, so no debounce is needed.
 
 ---
 
@@ -192,9 +199,11 @@ All four behaviors worked, and nothing leaked over 31 restarts.
 **Still not covered:** the `socketpair`/`fork` retry, a degraded episode
 with real beams, and unplugging a sensor.
 
-**My judgment:** _(TODO: is up to 30 s of recovery after a long fault
-acceptable for this device, or should the cap be lower? Was it right to
-trust the agent's first list of gaps?)_
+**My judgment:** 30 s may be extreme, but by the time the wait reaches 30 s,
+the earlier retries have already failed, so it is almost certainly a
+hardware problem. It was not right to trust the agent's first list of gaps:
+the 60 s reset should not have been left out, because we need to check every
+corner case.
 
 ---
 
@@ -353,11 +362,12 @@ health hub uptime=17593s rss=1600kB cpu=2800ms workers_up=3/3 restarts_total=0 .
 - The 106 identical `code=5` lines are J3 work: name the error code, and
   limit repeated lines so they don't bury the log.
 
-**My judgment:** _(TODO: Is dropping the quiet workers on overflow the
-right policy, and what exactly do I ask Cole? Is 15 minutes the right
-default when the spec only asks for hourly? Was the agent right that the
-flood is "not J2's fault", or should the health report flag it more
-loudly, for example with a warning when overflows go up?)_
+**My judgment:** Keep dropping the quiet workers: that lets the flooding
+sensor keep sending its data. Also, 400 edges in half a second is unlikely
+in real use and was most likely a glitch. 15 minutes is the right default.
+An hour is far too long for a system that could fail and is not yet as well
+tested as hardware used in real products. The health report does not need a
+louder overflow warning, because overflows should not happen.
 
 ---
 
@@ -477,11 +487,12 @@ contract Cole and I share.
   collapsing (SIMULATED only); a HELLO mismatch from a real worker
   (SIMULATED only).
 
-**My judgment:** _(TODO: Is "never delete, warn on low disk" the right
-retention policy for a device in someone's home, or should it delete old
-logs after the course? Is 1500 ms the right `-P` limit? Should the RESYNC
-timestamp change in `sensord`, or should `order.c` accept it, and what did
-Cole say?)_
+**My judgment:** Old logs should be deleted at some point, for example after
+a week. For the scope of this project, though, our devices have enough
+storage for all the logs. Keep 1500 ms as the `-P` limit. For the RESYNC
+problem I would pick changing `sensord` to stamp the unknown at the time it
+noticed the lost edges, because it is simpler and stops the restarts. The
+48-hour soak confirmed the problem: 12 of its 13 restarts.
 
 ---
 
@@ -579,8 +590,51 @@ to get set up.
 
 ---
 
+## Episode 9: Review of Cole's work: the RESYNC timestamp in `sensord`
+
+**Date:** 2026-12-09. **Reviewed:** `process_edges()` in
+`src/sensord/sensord.c` (Cole's worker) against his 48-hour soak log
+(`evidence/soak-20261206-210244/hub.log`).
+
+**What I found:** when the worker notices a missed edge, it sends
+`RESYNC unknown` stamped at `last_good_ns`, the last edge it was sure of:
+
+```c
+if ((gap || repeat) && w.state != CLS_UNKNOWN) {
+    push_reading(w.last_good_ns, CLS_UNKNOWN, DM_RESYNC, ev[i].seqno);
+```
+
+After a quiet period that time is older than the progress promise the
+worker already sent, so the hub reports a timing fault and restarts the
+worker. `DESIGN.md` section 3 says this was known when it was written
+("lost edges usually become a hub timing fault and often a restart"). In
+the soak, all 13 timing faults were RESYNC readings; 12 of them restarted a
+worker (12 of the 13 restarts), and 9 invalidated episodes that had already
+been decided. For example:
+
+```
+23:52:30.713 reading beam_hi gen=3 seq=44022 resync unknown t=36155.860673452 rx=44959.374946907
+23:52:30.713 timing-fault beam_hi gen=3 seq=44022 t=36155.860673452 promise=44959.326870788 ...
+23:52:30.713 worker-failed beam_hi gen=3 reason=timing unknown_from=44959.235333951 kill=yes
+```
+
+**What I asked Cole:** In `process_edges()`, the RESYNC unknown is stamped
+at `last_good_ns`. DESIGN.md says you knew this would usually cause a
+timing fault and a restart. In the soak it caused 12 of the 13 restarts,
+and 9 times it threw out episodes that were already decided. Was keeping
+the exact timestamp worth restarting a sensor every time? Would stamping it
+at the time the loss was detected be good enough?
+
+**Cole's answer and what changed:** _(Cole answers and commits this
+himself.)_
+
+**My judgment:** I would pick stamping the unknown at the time the loss was
+detected, because it is simpler and stops the restarts (see Episode 7).
+
+---
+
 ## Still needed in this file
 
 - One **rejected diff** (an agent change I turned down, and why).
-- One **review of Cole's work** (what I questioned, his answer, what changed).
-- There are 8 episodes; the two above would make 10, the spec's maximum (6 to 10).
+- Cole's answer to Episode 9.
+- There are 9 episodes; the rejected diff would make 10, the spec's maximum (6 to 10).
