@@ -199,3 +199,9 @@ What else the soak showed:
 - The log reached 494 KiB, far below the 16 MiB rotation size, so it never rotated, and the free disk space stayed at 13.6 GB.
 
 Evidence: [raw soak log and setup](evidence/soak-20261206-210244/) (Cole's run, unchanged; `setup.txt` holds the commit, kernel and command).
+
+### False detections and alignment
+
+On Dec. 7 around 8:40 in the morning, the monitor loggted episodes #165 and #166 as 'pet-sized' while I was watching an empty doorway.  The lower beam reported blockages for #165 and #166 of 1,467 ms and 418 ms, with no blockage on the upper beam. Those readings met the classifier's rule for 'pet-sized' activity. I did not verify what triggered the earlier overnight episodes.
+
+The lower beam was also switching between 'blocked' and 'clear' while the doorway was empty, so I supsected an alignment problem occured. After verifying that this activity should not be happening, I took note of the speed of the activity of the lower beam switching between 'clear' and 'blocked' and determined that the lower beam came out of alighnment on the doorway. with that, I worked to fix the alighnment of the lower beam by raising both the transmitter and receiver up a few inches along the wall to a flatter, more stable spot. I re-aligned the sensor while the hub continued to run, and checked that there were no more false readings at 8:50, followed by me blocking and releasing the beam once to verify that it was working properly that morning. 
