@@ -1,5 +1,11 @@
 # CS 370 Term Project - Design Document
 
+## What changed since M2
+
+- We moved from bench testing to mounted doorway trials. The classifier got 27 of 30 labeled trials correct, using hand passes to represent pet-sized activity.
+- We built the monitor around one worker per sensor and a hub that orders readings, classifies activity, and restarts failed workers. We added periodic health reports so we could track CPU and memory during the soak.
+- The soak showed how two problems played out during normal use. the lower beam could slip out of alignment and trigger false pet-sized episodes, and lost-edge recovery could restart a worker and invalidate earlier results. We adjusted the mount during the run and documented the restart behavior in `EVALUATION.md`.
+
 ## 1. System Architecture
 
 Our project is a privacy-friendly room monitor built with a Raspberry Pi 5, two infrared break-beam sensors, and a magnetic reed switch. The purpose is to detect activity at a doorway and eventually distinguish between human-sized and pet-sized activity without using cameras or microphones.
@@ -580,3 +586,10 @@ Not done: a test where `link()` fails, and a live flood with the collapsed error
 3. **Fix the build and configuration.** Record the commit hash, the exact command line, the thresholds, and the Pi OS and kernel version. No code or configuration changes during the run. If a bug forces a change, fix it, record the new build, and start the 48 hours over.
 4. **Run 48 continuous hours** with live sensors, mounted in the doorway. The log must show a timestamped startup, health reports at least hourly (liveness, RSS, event totals), at least one injected fault with detection, degradation, and recovery, and an orderly end (`hub stop`). Copy the raw logs into `evidence/` unchanged, with checksums, as was done for the bench checks.
 5. **Evaluation and submission.** Write `EVALUATION.md` from the measurements, trials, and soak; prepare the demo; check every item in the required-artifacts list in `CLAUDE.md`. Each of us copies out our own raw transcripts and finishes our own `PROMPTLOG.md` and `REFLECTION.md`.
+
+
+### Changes since M2
+
+- We added a separate worker process for each sensor. The hub orders their readings, runs the classifier, and restarts a worker if it fails.
+- We added health reports so the soak log could show which workers were running, how much memory they used, and how much CPU time they accumulated.
+- Testing the mounted doorway exposed a limitation: when the lower beam lost alignment, its readings could look like a pet-sized pass. We moved the lower beam to a more stable spot during the soak and documented the adjustment in EVALUATION.md.
