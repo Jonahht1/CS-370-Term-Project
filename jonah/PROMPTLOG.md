@@ -625,16 +625,67 @@ and 9 times it threw out episodes that were already decided. Was keeping
 the exact timestamp worth restarting a sensor every time? Would stamping it
 at the time the loss was detected be good enough?
 
-**Cole's answer and what changed:** _(Cole answers and commits this
-himself.)_
+**Cole's answer** (2026-12-09, his words):
+
+> I used last_good_ns because when we detect a missed edge, we can only
+> know the sensor state was reliable through the last good reading. we dont
+> know exactly when the missed edge happened. if we stamp RESYNC at
+> detection time then the hub can leave earlier episodes marked valid even
+> when they may have used stale sensor state. I think preserving that
+> uncertainty was worth it, but the soak showed that restarting the worker
+> was too heavy. If we revisit it, id keep the last good timestamp as the
+> start of the uncertain period, give the hub a way to flag affected
+> episodes, and let the worker resync without restarting when it can
+> establish the current state again. for this submission id document the
+> behavior and keep the version we tested.
+
+**What changed:** no code. For this submission the tested behavior stays
+and is documented (`EVALUATION.md` Limitations, `DESIGN.md`). Cole's
+proposed later fix keeps the last good timestamp, flags the affected
+episodes, and resyncs without a restart.
 
 **My judgment:** I would pick stamping the unknown at the time the loss was
 detected, because it is simpler and stops the restarts (see Episode 7).
 
 ---
 
-## Still needed in this file
+## Episode 10: Rejected diff: deleting logs older than a week
 
-- One **rejected diff** (an agent change I turned down, and why).
-- Cole's answer to Episode 9.
-- There are 9 episodes; the rejected diff would make 10, the spec's maximum (6 to 10).
+**Date:** 2026-12-09. **Not applied:** `src/hub/hub.c` is unchanged. The
+full diff is kept in `jonah/rejected-keep-days.diff`.
+
+**Background:** in J3 (Episode 7) the agent recommended never deleting a
+log, and I agreed. In my Episode 7 judgment I said old logs should be
+deleted at some point, for example after a week. To decide that properly,
+I asked the agent to write it.
+
+**What the agent proposed:** a `-K days` option for the hub, off by
+default. At startup and after each rotation, `prune_logs()` deletes
+rotated logs (`hub.log.N`) last written more than that many days ago,
+never the current log, and logs each deletion:
+
+```c
+cutoff = time(NULL) - (time_t)keep_days * 86400;
+...
+if (lstat(path, &st) < 0 || !S_ISREG(st.st_mode) || st.st_mtime >= cutoff)
+        continue;
+if (unlink(path) == 0)
+        logf_("log-deleted %s (older than %u days)", path, keep_days);
+```
+
+It compiled cleanly (`-Wall -Wextra -Werror -fsyntax-only` on the Mac);
+it was not run or tested.
+
+**What a review of it found:** it permanently deletes evidence the spec
+requires (raw soak logs); it undoes the J3 rule in `DESIGN.md` section 4
+that the hub never deletes a log; it judges age by the file's modified
+time, which copying a file can change; it has no test; and it would land
+on submission day, after the 48-hour soak ran on the code without it.
+
+**Decision: rejected.**
+
+**My judgment:** I rejected deleting logs after a week because of the
+scope of the project and because I did not want to lose data. In a
+commercial product that would most likely be the right choice, but our
+logs are small (the 48-hour soak made 494 KiB), so I decided everything
+should be kept.

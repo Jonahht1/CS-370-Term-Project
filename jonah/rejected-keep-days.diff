@@ -1,0 +1,130 @@
+--- a/hub.c	2026-12-09 17:47:01
++++ b/hub.c	2026-12-09 17:47:01
+@@ -64,6 +64,7 @@
+ 
+ #include "order.h"
+ 
++#include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <poll.h>
+@@ -95,6 +96,7 @@
+ #define ERR_WINDOW_NS 1000000000ull    /* repeated ERRORs: one line per 1 s */
+ #define LOW_DISK_DEFAULT_MB 200u
+ #define LOW_DISK_MAX_MB 1048576u
++#define KEEP_MAX_DAYS 3650u
+ 
+ static const char *const names[CLS_NUM_SENSORS] = {
+ 	"beam_lo", "beam_hi", "door"
+@@ -135,6 +137,7 @@
+ static int log_dirty, log_broken;
+ static const char *log_path = "hub.log";
+ static uint64_t log_size, log_limit;   /* bytes in the current file; -S */
++static unsigned keep_days;             /* -K: delete rotated logs older; 0 off */
+ static unsigned next_rot = 1;          /* first <log>.N to try */
+ static int exec_warned;                /* "cannot run" printed to stderr */
+ static uint64_t low_disk_bytes;        /* -F */
+@@ -157,6 +160,7 @@
+ 		(unsigned long long)((ns) % 1000000000ull)
+ 
+ static void rotate_log(void);
++static void prune_logs(void);
+ 
+ /* Format one line: wall time, hub monotonic time, then the text. */
+ static int format_line(char *line, const char *fmt, va_list ap)
+@@ -228,6 +232,46 @@
+ 			 slash == log_path ? 1 : (int)(slash - log_path),
+ 			 log_path);
+ 	return dir;
++}
++
++/*
++ * -K days: delete rotated logs (<log>.N) last written more than keep_days
++ * ago. The current log is never touched. Runs at start and after each
++ * rotation, and logs every file it deletes.
++ */
++static void prune_logs(void)
++{
++	const char *slash = strrchr(log_path, '/');
++	const char *base = slash ? slash + 1 : log_path;
++	size_t blen = strlen(base);
++	char path[4096];
++	struct dirent *e;
++	struct stat st;
++	time_t cutoff;
++	DIR *d;
++
++	if (!keep_days || !(d = opendir(log_dir())))
++		return;
++	cutoff = time(NULL) - (time_t)keep_days * 86400;
++	while ((e = readdir(d))) {
++		const char *n = e->d_name;
++
++		if (strncmp(n, base, blen) != 0 || n[blen] != '.' ||
++		    n[blen + 1] < '0' || n[blen + 1] > '9' ||
++		    strspn(n + blen + 1, "0123456789") != strlen(n + blen + 1))
++			continue;
++		snprintf(path, sizeof(path), "%s/%s", log_dir(), n);
++		if (lstat(path, &st) < 0 || !S_ISREG(st.st_mode) ||
++		    st.st_mtime >= cutoff)
++			continue;
++		if (unlink(path) == 0)
++			logf_("log-deleted %s (older than %u days)", path,
++			      keep_days);
++		else
++			logf_("log-delete-failed %s: %s", path,
++			      strerror(errno));
++	}
++	closedir(d);
+ }
+ 
+ /* fsync the directory holding the log, so a rename survives power loss. */
+@@ -280,6 +324,7 @@
+ 	sync_log_dir();
+ 	logf_("log-continued from %s (rotated at %llu bytes)", old,
+ 	      (unsigned long long)log_limit);
++	prune_logs();
+ }
+ 
+ static void sync_log(void)
+@@ -898,7 +943,7 @@
+ static void usage(const char *prog)
+ {
+ 	fprintf(stderr, "usage: %s [-w worker] [-l logfile] [-P ms] "
+-		"[-R secs] [-S KiB] [-F MB]\n", prog);
++		"[-R secs] [-S KiB] [-F MB] [-K days]\n", prog);
+ }
+ 
+ /* A whole decimal number in [lo, hi] (digits only); 0 if not. */
+@@ -929,7 +974,7 @@
+ 	uint64_t deadline, next_report;
+ 	int opt;
+ 
+-	while ((opt = getopt(argc, argv, "w:l:P:R:S:F:")) != -1) {
++	while ((opt = getopt(argc, argv, "w:l:P:R:S:F:K:")) != -1) {
+ 		switch (opt) {
+ 		case 'w': worker = optarg; break;
+ 		case 'l': log_path = optarg; break;
+@@ -966,6 +1011,14 @@
+ 				return 2;
+ 			}
+ 			low_mb = strcmp(optarg, "0") == 0 ? 0 : v;
++			break;
++		case 'K':
++			if (!(v = parse_range(optarg, 1, KEEP_MAX_DAYS))) {
++				fprintf(stderr, "hub: -K must be 1-%u days\n",
++					KEEP_MAX_DAYS);
++				return 2;
++			}
++			keep_days = (unsigned)v;
+ 			break;
+ 		default: usage(argv[0]); return 2;
+ 		}
+@@ -1002,6 +1055,7 @@
+ 	      "log_limit=%luKiB low_disk=%luMB (classifier thresholds "
+ 	      "uncalibrated)", (int)getpid(), worker, p_ms, report_s,
+ 	      limit_kib, low_mb);
++	prune_logs();
+ 	for (int s = 0; s < CLS_NUM_SENSORS; s++)
+ 		start_worker((enum cls_sensor)s, worker, p_ms);
+ 	sync_log();
