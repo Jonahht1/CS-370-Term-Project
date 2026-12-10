@@ -172,7 +172,7 @@ Evidence: [raw soak log](evidence/soak-20261206-210244/hub.log) (Cole's run, unc
 
 ### Limitations
 
-- The live kills were on Jonah's Pi with the beams on the bench, not mounted, and nobody was in the doorway during the gap. That an episode overlapping the gap is labeled `uncertain` and `DEGRADED` is shown only by a SIMULATED test (`test_worker_exit_others_continue` in `src/hub/test_hub.c`).
+- Two live worker kills were on Jonah’s bench, and the third was on Cole’s mounted Pi during the soak. The soak log shows that the hub marked the upper beam unknown and received the replacement worker’s first reading 611 ms after detecting the failure. We verified the `uncertain` and `DEGRADED` episode labels during an outage in the simulated worker-exit test.
 - After a long fault, recovery can take up to the 30 s delay cap instead of under 1 s: in the busy-line run the line was free at 18:17:52 but the worker only came back at 18:18:04. The 10 s target holds for a single crash, not after repeated failures.
 - When a worker reports lost edges after a quiet period, its `resync unknown` reading is stamped at its last good edge, which is older than what it already promised. The hub treats that as a timing fault and drops the worker (it is then restarted as above). This was an open question in DESIGN.md (J3 status); the soak confirmed it happens on real sensors: 12 of the 13 restarts in 48.9 h. Recovery worked each time, but each one made the sensor unknown for about a second and could invalidate decided episodes. Not fixed.
 - Three live kills of one sensor (two on the bench, one in the soak) are a small sample. A retry after a `socketpair` or `fork` failure is in the code but was not tested.
@@ -205,3 +205,17 @@ Evidence: [raw soak log and setup](evidence/soak-20261206-210244/) (Cole's run, 
 On Dec. 7 around 8:40 in the morning, the monitor loggted episodes #165 and #166 as 'pet-sized' while I was watching an empty doorway.  The lower beam reported blockages for #165 and #166 of 1,467 ms and 418 ms, with no blockage on the upper beam. Those readings met the classifier's rule for 'pet-sized' activity. I did not verify what triggered the earlier overnight episodes.
 
 The lower beam was also switching between 'blocked' and 'clear' while the doorway was empty, so I supsected an alignment problem occured. After verifying that this activity should not be happening, I took note of the speed of the activity of the lower beam switching between 'clear' and 'blocked' and determined that the lower beam came out of alighnment on the doorway. with that, I worked to fix the alighnment of the lower beam by raising both the transmitter and receiver up a few inches along the wall to a flatter, more stable spot. I re-aligned the sensor while the hub continued to run, and checked that there were no more false readings at 8:50, followed by me blocking and releasing the beam once to verify that it was working properly that morning. 
+
+
+## Failure-mode coverage
+
+| Failure mode in DESIGN.md | What we tested or observed |
+|---|---|
+| Break-beam misalignment or disconnection | Lower-beam misalignment occurred during the soak and produced false pet-sized episodes #165 and #166. We adjusted the mount and checked the beam afterward. A physical unplug was untested. See [the soak log](evidence/soak-20261206-210244/hub.log). |
+| Reed switch stops working | Untested as a failure. The door-switch tests covered normal operation and debounce. |
+| Missed GPIO events | The soak recorded `resync unknown` and `timing-fault` entries. Twelve unplanned worker restarts followed these faults. See the log excerpt under “Result in the 48-hour soak.” |
+| Worker crashes, exits, or hangs | We killed a live worker on the bench and during the soak, and tested a stalled worker in simulation. The hub marked the sensor unavailable and restarted the worker. See “Worker failure and recovery” above. |
+| Worker program cannot start | We pointed the hub at a missing executable. The hub logged `worker-exec-failed`, saw exit status 127, and retried with backoff. See [the missing-worker log](evidence/hub-j3-live-2026-12-06/missing.log). |
+| Hub crashes | A live hub crash was untested. Simulated worker tests verified that a worker exits when its hub connection closes. |
+| Storage fills or fails | We triggered the low-disk warning by raising its threshold. An actual full disk or write failure in the hub was untested. See [the low-disk log](evidence/hub-j3-live-2026-12-06/disk.log). |
+| Raspberry Pi loses power | Untested. The soak ended with an orderly SIGTERM shutdown. |
