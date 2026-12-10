@@ -80,8 +80,8 @@ These entries document my Claude Code work on the CS 370 doorway monitor. Each o
 
 **What I asked Jonah.** Why did you choose a half-second wait before restarting the worker, and does the wait get longer if the replacement keeps crashing?
 
-**Jonah’s answer.** Pending.
+**Jonah’s answer.**  The hub waits 0.5 seconds before the first restart and 1 second before the next if the worker fails again. Jonah said repeated failures could mean a hardware problem, so he made the wait grow to avoid wasting CPU on rapid retries and filling the log with repeated failures.
 
-**What we decided.** Pending.
+**What we decided.** I agreed with keeping the restart delay as written. In my soak test, the replacement upper-beam worker sent its first reading 611 ms after the hub detected the failure. That showed the first retry was quick, and Jonah’s explanation made clear why the wait grows when failures keep happening. No code change was needed.
 
 **Evidence.** [Restart code](../src/hub/hub.c) and the `beam_hi` entries around `2026-12-07 20:30:17` in `evidence/soak-20261206-210244/hub.log`.
